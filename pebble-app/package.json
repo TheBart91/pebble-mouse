@@ -1,7 +1,7 @@
 {
   "name": "pebble-mouse",
   "author": "TheBart91",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
@@ -24,7 +24,9 @@
           "file": "images/menu_icon.png",
           "menuIcon": true,
           "targetPlatforms": null
-        }
+        },
+        { "type": "raw", "name": "PUNTATORE_TILT", "file": "data/puntatore_tilt.pdc" },
+        { "type": "raw", "name": "SENT_SEQUENCE", "file": "data/sent_sequence.pdc" }
       ]
     }
   }

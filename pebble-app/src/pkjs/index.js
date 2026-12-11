@@ -15,9 +15,13 @@ var DEFAULTS = {
   remoteHost: '',
   remotePort: 8765,
   remotePin: '',
-  theme: 'light',       // tema dell'orologio: 'light' o 'dark'
   fast: 'on',           // Bluetooth veloce sull'orologio: 'on' (risposta rapida) o 'off' (risparmio)
-  lang: 'auto'          // lingua: 'auto' (quella del telefono), 'en' o 'it'
+  lang: 'auto',         // lingua: 'auto' (quella del telefono), 'en' o 'it'
+  // Colori dell'orologio (tra i 64 del Pebble: ogni canale 00, 55, AA o FF)
+  col_phone: '#FF5500', // sfondo quando il cursore è sul telefono
+  col_wifi: '#00AAFF',  // sfondo quando il cursore è sull'altro dispositivo
+  col_press: '#FFFF00', // interno del puntatore mentre tocchi
+  col_text: 'auto'      // scritte e icone piccole: 'auto' = nero o bianco secondo lo sfondo
 };
 
 // ------------------------------------------------------------------ lingue
@@ -58,8 +62,12 @@ var TEXTS = {
     'p.dev.hint': 'You find it in the Pebble Mouse app on the device to control, where &laquo;Also over Wi-Fi&raquo; must be selected. It must be on the same Wi-Fi network (or hotspot) as this phone.',
     'p.dev.pin': 'PIN (shown by the Pebble Mouse app on the device)',
     'p.watch': 'Watch',
-    'p.light': 'Light theme',
-    'p.dark': 'Dark theme',
+    'p.colors': 'Watch colors',
+    'p.col.phone': 'Background: phone',
+    'p.col.wifi': 'Background: Wi-Fi device',
+    'p.col.press': 'Pointer while touching',
+    'p.col.text': 'Text and icons',
+    'p.col.reset': 'Default colors',
     'p.fast': 'Fast response',
     'p.fast.sub': 'the cursor starts at once',
     'p.save': 'Battery saver',
@@ -105,8 +113,12 @@ var TEXTS = {
     'p.dev.hint': "Lo trovi nell'app Pebble Mouse sul dispositivo da comandare, dove va scelto &laquo;Anche via Wi-Fi&raquo;. Deve stare sulla stessa rete Wi-Fi (o sull'hotspot) di questo telefono.",
     'p.dev.pin': "PIN (lo mostra l'app Pebble Mouse sul dispositivo)",
     'p.watch': 'Orologio',
-    'p.light': 'Tema chiaro',
-    'p.dark': 'Tema scuro',
+    'p.colors': "Colori dell'orologio",
+    'p.col.phone': 'Sfondo: telefono',
+    'p.col.wifi': 'Sfondo: dispositivo via Wi-Fi',
+    'p.col.press': 'Puntatore mentre tocchi',
+    'p.col.text': 'Testi e icone',
+    'p.col.reset': 'Colori predefiniti',
     'p.fast': 'Risposta rapida',
     'p.fast.sub': 'il cursore parte subito',
     'p.save': 'Risparmio batteria',
@@ -169,6 +181,18 @@ function cleanPort(v, fallback) {
   return (p >= 1 && p <= 65535) ? p : fallback;
 }
 
+/** Un colore '#RRGGBB' fra i 64 del Pebble, altrimenti [fallback]. */
+function cleanColor(v, fallback) {
+  if (v === 'auto') return v;
+  return /^#(00|55|AA|FF){3}$/i.test(String(v)) ? String(v).toUpperCase() : fallback;
+}
+
+/** Colore '#RRGGBB' -> byte GColor del Pebble (0b11RRGGBB). */
+function pebbleColor(hex) {
+  var n = parseInt(hex.slice(1), 16);
+  return 0xC0 | (Math.round((n >> 16 & 255) / 85) << 4) | (Math.round((n >> 8 & 255) / 85) << 2) | Math.round((n & 255) / 85);
+}
+
 function cleanPin(v) {
   return String(v || '').replace(/\D/g, '').slice(0, 6);
 }
@@ -216,6 +240,11 @@ function configPage() {
     '.btns{display:flex;gap:10px}button{flex:1;font-size:17px;padding:14px;border:0;border-radius:10px}' +
     '#save{background:#ff5500;color:#fff;font-weight:bold}#cancel{background:#ddd}' +
     '.hidden{display:none}' +
+    '.crow{display:flex;align-items:center;justify-content:space-between;margin:10px 0 4px;font-size:15px;color:#444}' +
+    '.sw{width:56px;height:34px;border-radius:8px;border:2px solid #222;cursor:pointer}' +
+    '.grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:6px 0 10px}' +
+    '.grid div{aspect-ratio:1;border-radius:6px;border:1px solid #bbb}.grid div.on{border:3px solid #222}.grid.hidden{display:none}' +
+    '#reset{width:100%;margin-top:8px;font-size:15px;padding:10px;background:#eee}' +
     '</style></head><body>' +
     '<h1>Pebble Mouse</h1><p class="sub">' + T('p.where') + '</p>' +
     '<div class="card"><div class="modes" data-name="mode">' +
@@ -236,15 +265,19 @@ function configPage() {
     '<input type="text" id="remotePin" inputmode="numeric" maxlength="6" autocomplete="off">' +
     '<label for="remotePort">' + T('p.port') + '</label><input type="number" id="remotePort" min="1" max="65535">' +
     '</div>' +
-    '<div class="card"><h2>' + T('p.watch') + '</h2><div class="modes">' +
-    '<label><input type="radio" name="theme" value="light">' + T('p.light') + '</label>' +
-    '<label><input type="radio" name="theme" value="dark">' + T('p.dark') + '</label>' +
-    '</div>' +
-    '<div class="modes" style="margin-top:10px">' +
+    '<div class="card"><h2>' + T('p.watch') + '</h2>' +
+    '<div class="modes">' +
     '<label><input type="radio" name="fast" value="on">' + T('p.fast') + '<br><small>' + T('p.fast.sub') + '</small></label>' +
     '<label><input type="radio" name="fast" value="off">' + T('p.save') + '<br><small>' + T('p.save.sub') + '</small></label>' +
     '</div>' +
     '<div class="hint">' + T('p.fast.hint') + '</div>' +
+    '</div>' +
+    '<div class="card"><h2>' + T('p.colors') + '</h2>' +
+    ['phone', 'wifi', 'press', 'text'].map(function (k) {
+      return '<div class="crow"><span>' + T('p.col.' + k) + '</span><div class="sw" id="sw-' + k + '"></div></div>' +
+        '<div class="grid hidden" id="gr-' + k + '"></div>';
+    }).join('') +
+    '<button id="reset">' + T('p.col.reset') + '</button>' +
     '</div>' +
     '<div class="card"><h2>' + T('p.lang') + '</h2><div class="modes">' +
     '<label><input type="radio" name="lang" value="auto">' + T('p.lang.auto') + '</label>' +
@@ -262,13 +295,29 @@ function configPage() {
     'function val(n){var r=document.querySelector("input[name="+n+"]:checked");return r?r.value:""}' +
     'function paint(n){Array.prototype.forEach.call(document.querySelectorAll("input[name="+n+"]"),function(r){r.parentNode.className=r.checked?"on":""});' +
     'if(n=="mode")$("c-remote").className="card"+(val("mode")=="remote"?"":" hidden")}' +
-    'var start={mode:s.mode=="remote"?"remote":"local",theme:s.theme=="dark"?"dark":"light",fast:s.fast=="off"?"off":"on",lang:s.lang=="en"||s.lang=="it"?s.lang:"auto"};' +
-    '["mode","theme","fast","lang"].forEach(function(n){' +
+    'var start={mode:s.mode=="remote"?"remote":"local",fast:s.fast=="off"?"off":"on",lang:s.lang=="en"||s.lang=="it"?s.lang:"auto"};' +
+    '["mode","fast","lang"].forEach(function(n){' +
     'document.querySelector("input[name="+n+"][value="+start[n]+"]").checked=true;' +
     'Array.prototype.forEach.call(document.querySelectorAll("input[name="+n+"]"),function(r){r.onchange=function(){paint(n)}});paint(n)});' +
+    // Selettori colore: un riquadro col colore scelto; toccandolo si apre la griglia dei 64 colori.
+    'var LV=["00","55","AA","FF"],ALL=[],DEF=' + JSON.stringify({ phone: DEFAULTS.col_phone, wifi: DEFAULTS.col_wifi, press: DEFAULTS.col_press, text: DEFAULTS.col_text }) + ';' +
+    'for(var r=0;r<4;r++)for(var g=0;g<4;g++)for(var b=0;b<4;b++)ALL.push([r,g,b]);' +
+    // ordinati per tinta (prima i grigi), poi dal più scuro al più chiaro
+    'function hue(c){var mx=Math.max(c[0],c[1],c[2]),mn=Math.min(c[0],c[1],c[2]),d=mx-mn;if(!d)return -1;var h=mx==c[0]?(c[1]-c[2])/d:mx==c[1]?2+(c[2]-c[0])/d:4+(c[0]-c[1])/d;return Math.round((h+6)%6*2)%12}' +
+    'ALL.sort(function(a,b){return hue(a)-hue(b)||(a[0]+a[1]+a[2])-(b[0]+b[1]+b[2])});' +
+    'ALL=ALL.map(function(c){return "#"+LV[c[0]]+LV[c[1]]+LV[c[2]]});' +
+    // "auto" (solo per testi e icone) = nero o bianco secondo lo sfondo: riquadro mezzo nero e mezzo bianco
+    'var HALF="linear-gradient(135deg,#000 50%,#fff 50%)";' +
+    'function cpaint(k){var c=s["col_"+k];$("sw-"+k).style.background=c=="auto"?HALF:c;' +
+    'Array.prototype.forEach.call($("gr-"+k).children,function(e){e.className=e.title==c?"on":""})}' +
+    '["phone","wifi","press","text"].forEach(function(k){var gr=$("gr-"+k);' +
+    '(k=="text"?["auto"].concat(ALL):ALL).forEach(function(c){var e=document.createElement("div");e.title=c;e.style.background=c=="auto"?HALF:c;' +
+    'e.onclick=function(){s["col_"+k]=c;cpaint(k);gr.className="grid hidden"};gr.appendChild(e)});' +
+    '$("sw-"+k).onclick=function(){gr.className=gr.className=="grid"?"grid hidden":"grid"};cpaint(k)});' +
+    '$("reset").onclick=function(){["phone","wifi","press","text"].forEach(function(k){s["col_"+k]=DEF[k];cpaint(k)})};' +
     'function done(d){location.href="pebblejs://close#"+(d?encodeURIComponent(JSON.stringify(d)):"")}' +
     '$("cancel").onclick=function(){done(null)};' +
-    '$("save").onclick=function(){var d={mode:val("mode"),theme:val("theme"),fast:val("fast"),lang:val("lang")};fields.forEach(function(f){d[f]=$(f).value.trim()});' +
+    '$("save").onclick=function(){var d={mode:val("mode"),fast:val("fast"),lang:val("lang"),col_phone:s.col_phone,col_wifi:s.col_wifi,col_press:s.col_press,col_text:s.col_text};fields.forEach(function(f){d[f]=$(f).value.trim()});' +
     'if(d.mode=="remote"&&!/^[A-Za-z0-9.:\\-]+$/.test(d.remoteHost)){$("err").textContent=M.ip;return}' +
     'if(!/^\\d{6}$/.test(d.localPin)){$("err").textContent=M.pin;return}' +
     'if(d.mode=="remote"&&!/^\\d{6}$/.test(d.remotePin)){$("err").textContent=M.rpin;return}' +
@@ -293,9 +342,12 @@ Pebble.addEventListener('webviewclosed', function (e) {
     remoteHost: String(d.remoteHost || '').replace(/[^A-Za-z0-9.:\-]/g, ''),
     remotePort: cleanPort(d.remotePort, settings.remotePort),
     remotePin: cleanPin(d.remotePin),
-    theme: d.theme === 'dark' ? 'dark' : 'light',
     fast: d.fast === 'off' ? 'off' : 'on',
-    lang: d.lang === 'it' || d.lang === 'en' ? d.lang : 'auto'
+    lang: d.lang === 'it' || d.lang === 'en' ? d.lang : 'auto',
+    col_phone: cleanColor(d.col_phone, DEFAULTS.col_phone),
+    col_wifi: cleanColor(d.col_wifi, DEFAULTS.col_wifi),
+    col_press: cleanColor(d.col_press, DEFAULTS.col_press),
+    col_text: cleanColor(d.col_text, DEFAULTS.col_text)
   };
   saveSettings();
   log('impostazioni salvate: modalita ' + settings.mode + (settings.mode === 'remote' ? ' ' + settings.remoteHost + ':' + settings.remotePort : ''));
@@ -309,16 +361,20 @@ function setStatus(code, extra) {
   var s = (tr(code) + (extra ? String(extra) : '')).slice(0, 40);
   log(code + ': ' + s);
   // Insieme al testo vanno: collegato o no (bollino), dispositivo comandato (icona),
-  // tema, Bluetooth veloce e lingua.
+  // Bluetooth veloce e lingua.
   var conn = code === 'phone-ok' || code === 'wifi-ok' ? 1 : 0;
   var target = settings.mode === 'remote' ? 1 : 0;
-  var themeDark = settings.theme === 'dark' ? 1 : 0;
   var fast = settings.fast === 'off' ? 0 : 1;
   var en = lang() === 'en' ? 1 : 0;
-  var key = s + '|' + conn + '|' + target + '|' + themeDark + '|' + fast + '|' + en;
+  // I tre colori viaggiano insieme nella chiave "theme" (prima era il tema scuro):
+  // byte 0 = sfondo telefono, byte 1 = sfondo Wi-Fi, byte 2 = puntatore premuto,
+  // byte 3 = testi e icone (0 = automatico).
+  var colors = pebbleColor(settings.col_phone) | (pebbleColor(settings.col_wifi) << 8) | (pebbleColor(settings.col_press) << 16) |
+    (settings.col_text === 'auto' ? 0 : pebbleColor(settings.col_text) << 24);
+  var key = s + '|' + conn + '|' + target + '|' + fast + '|' + en + '|' + colors;
   if (key === lastStatus) return;
   lastStatus = key;
-  statusOut = { status: s, conn: conn, target: target, theme: themeDark, fast: fast, lang: en };
+  statusOut = { status: s, conn: conn, target: target, fast: fast, lang: en, theme: colors };
   flushStatus();
 }
 
@@ -446,7 +502,7 @@ Pebble.addEventListener('ready', function () {
 Pebble.addEventListener('appmessage', function (e) {
   var p = e.payload;
   if (!p.cmd) return;
-  if (p.cmd === 'mode') {   // SELECT 3 volte: passa da telefono a Wi-Fi e viceversa
+  if (p.cmd === 'mode') {   // BACK 2 volte: passa da telefono a Wi-Fi e viceversa
     settings.mode = settings.mode === 'remote' ? 'local' : 'remote';
     saveSettings();
     log('modalita cambiata dall\'orologio: ' + settings.mode);

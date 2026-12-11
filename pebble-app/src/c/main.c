@@ -7,11 +7,12 @@
 // Pulsanti: SU/GIU = scroll in alto/in basso (continuo se tenuti premuti);
 //           con un dito appoggiato sul touch = scroll a sinistra/destra,
 //           SELECT = click, SELECT doppio = app recenti, SELECT lungo = Home,
-//           SELECT 3 volte = cambia modalità (cursore sul telefono / via Wi-Fi),
+//           SELECT 3 volte = accende/spegne l'inclinazione: il cursore si muove
+//           inclinando il polso, come una pallina (fermo mentre tocchi lo schermo),
 //           BACK = "indietro" di Android, BACK tenuto premuto = esci dall'app
 //           (senza mandare "indietro" al telefono),
-//           BACK 2 volte = accende/spegne l'inclinazione: il cursore si muove
-//           inclinando il polso, come una pallina (fermo mentre tocchi lo schermo).
+//           BACK 2 volte = cambia dispositivo (cursore sul telefono / via Wi-Fi),
+//           SU+GIU insieme = aiuto (si apre da solo la prima volta).
 //
 // I comandi vanno alla parte JS sul telefono (src/pkjs/index.js) via AppMessage.
 
@@ -47,12 +48,20 @@ static Window *s_window;
 static Layer *s_canvas;
 static char s_status[48] = "";
 static bool s_conn;          // collegato (lo dice il JS con la chiave "conn")
+static bool s_conn_shown;    // collegato, come lo mostra lo schermo (scollegato solo se dura)
+static AppTimer *s_conn_timer;
+#define CONN_GRACE_MS 1500
 static bool s_en;            // testi in inglese (lingua del telefono, chiave "lang")
 #define TR(it, en) (s_en ? (en) : (it))
 #define PERSIST_LANG 3
 static bool s_target_wifi;   // dispositivo comandato: via Wi-Fi (true) o telefono
-static bool s_theme_dark;      // tema scuro (salvato sull orologio)
-#define PERSIST_THEME 1
+#define PERSIST_THEME 1        // non piu usato (c'era il tema scuro)
+#define PERSIST_COLORS 5       // colori scelti nelle impostazioni
+// Colori (byte GColor 0b11RRGGBB): byte 0 = sfondo telefono, 1 = sfondo Wi-Fi,
+// 2 = puntatore premuto, 3 = testi e icone (0 = automatico).
+// Predefiniti: Orange, VividCerulean, Yellow, automatico.
+#define DEFAULT_COLORS 0xFCCBF4
+static uint32_t s_colors = DEFAULT_COLORS;
 #define PERSIST_FAST 2    // Bluetooth veloce (risposta rapida) o risparmio batteria
 static bool s_fast = true;
 
@@ -70,6 +79,17 @@ static bool s_text_pending;
 static void redraw(void) {
   if (s_canvas) layer_mark_dirty(s_canvas);
 }
+
+// Grafica e animazioni (sezione "grafica" più in basso).
+static void anim_kick(void);
+static void ui_tilt_changed(void);
+static void ui_target_changed(void);
+static void ui_mode_pressed(void);
+static void ui_sent(void);
+static void ui_flash(void);
+static void help_open(void);
+static bool help_eats(void);
+static bool help_shown(void);
 
 static int16_t clamp_delta(int32_t v) {
   if (v > MAX_DELTA) return MAX_DELTA;
@@ -204,7 +224,7 @@ static void tilt_set(bool on) {
     accel_data_service_unsubscribe();
     vibes_short_pulse();
   }
-  redraw();
+  ui_tilt_changed();
 }
 
 static void send_timer_cb(void *ctx) {
@@ -222,6 +242,14 @@ static void outbox_failed(DictionaryIterator *it, AppMessageResult reason, void 
   s_outbox_busy = false;
 }
 
+static void conn_lost_cb(void *data) {
+  s_conn_timer = NULL;
+  if (!s_conn) {
+    s_conn_shown = false;
+    redraw();
+  }
+}
+
 static void inbox_received(DictionaryIterator *it, void *ctx) {
   Tuple *t = dict_find(it, MESSAGE_KEY_status);
   if (t && t->type == TUPLE_CSTRING) {
@@ -232,6 +260,14 @@ static void inbox_received(DictionaryIterator *it, void *ctx) {
   t = dict_find(it, MESSAGE_KEY_conn);     // 1 = collegato (bollino verde)
   if (t) {
     s_conn = t->value->int32 != 0;
+    // Cambiando dispositivo il telefono dice "connessione..." per qualche decimo
+    // di secondo: lo sfondo grigio (e il messaggio) si mostrano solo se dura.
+    if (s_conn) {
+      if (s_conn_timer) { app_timer_cancel(s_conn_timer); s_conn_timer = NULL; }
+      s_conn_shown = true;
+    } else if (s_conn_shown && !s_conn_timer) {
+      s_conn_timer = app_timer_register(CONN_GRACE_MS, conn_lost_cb, NULL);
+    }
     redraw();
   }
   t = dict_find(it, MESSAGE_KEY_lang);     // 0 = italiano, 1 = inglese (lingua del telefono)
@@ -243,7 +279,7 @@ static void inbox_received(DictionaryIterator *it, void *ctx) {
   t = dict_find(it, MESSAGE_KEY_target);   // 0 = telefono, 1 = via Wi-Fi
   if (t) {
     s_target_wifi = t->value->int32 != 0;
-    redraw();
+    ui_target_changed();
   }
   t = dict_find(it, MESSAGE_KEY_fast);     // 1 = risposta rapida, 0 = risparmio batteria
   if (t) {
@@ -251,10 +287,10 @@ static void inbox_received(DictionaryIterator *it, void *ctx) {
     persist_write_bool(PERSIST_FAST, s_fast);
     apply_fast();
   }
-  t = dict_find(it, MESSAGE_KEY_theme);    // 0 = chiaro, 1 = scuro
-  if (t) {
-    s_theme_dark = t->value->int32 != 0;
-    persist_write_bool(PERSIST_THEME, s_theme_dark);
+  t = dict_find(it, MESSAGE_KEY_theme);    // i colori (vedi s_colors)
+  if (t && (uint32_t)t->value->int32 >= 256 && (uint32_t)t->value->int32 != s_colors) {
+    s_colors = (uint32_t)t->value->int32;
+    persist_write_int(PERSIST_COLORS, (int32_t)s_colors);
     redraw();
   }
 }
@@ -267,6 +303,7 @@ static int16_t s_start_x, s_start_y, s_last_x, s_last_y;
 static uint64_t s_down_ms;
 static AppTimer *s_hold_timer;
 static int s_tap_count;     // tap consecutivi (3 = dettatura)
+static bool s_touch_ignored;   // tocco con l'aiuto aperto: non vale come comando
 static uint64_t s_last_tap_ms;
 
 static void start_dictation(void);
@@ -300,6 +337,10 @@ static int16_t iabs(int16_t v) { return v < 0 ? -v : v; }
 static void touch_handler(const TouchEvent *e, void *ctx) {
   switch (e->type) {
     case TouchEvent_Touchdown:
+      if (help_shown()) {   // il touch non chiude l'aiuto: serve un tasto
+        s_touch_ignored = true;
+        break;
+      }
       s_touching = true;
       s_moved = s_hold_ready = s_dragging = s_touch_used = false;
       s_start_x = s_last_x = e->x;
@@ -308,10 +349,11 @@ static void touch_handler(const TouchEvent *e, void *ctx) {
       if (s_dict_msg[0]) { s_dict_msg[0] = '\0'; redraw(); }
       cancel_hold_timer();
       s_hold_timer = app_timer_register(HOLD_MS, hold_timer_cb, NULL);
+      anim_kick();   // puntatore giallo, frecce di lato, pallina al centro
       break;
 
     case TouchEvent_PositionUpdate: {
-      if (!s_touching) break;
+      if (!s_touching || s_touch_ignored) break;
       int16_t dx = e->x - s_last_x;
       int16_t dy = e->y - s_last_y;
       s_last_x = e->x;
@@ -323,6 +365,7 @@ static void touch_handler(const TouchEvent *e, void *ctx) {
         if (s_hold_ready) {
           s_dragging = true;
           enqueue("down", NULL);
+          redraw();   // trascinamento: le frecce tornano su/giu
         }
       }
       if (s_moved) {
@@ -333,6 +376,10 @@ static void touch_handler(const TouchEvent *e, void *ctx) {
     }
 
     case TouchEvent_Liftoff:
+      if (s_touch_ignored) {
+        s_touch_ignored = false;
+        break;
+      }
       if (!s_touching) break;
       cancel_hold_timer();
       if (s_touch_used) {
@@ -357,6 +404,7 @@ static void touch_handler(const TouchEvent *e, void *ctx) {
       if (s_moved || s_hold_ready) s_tap_count = 0;
       s_touching = s_dragging = s_hold_ready = s_touch_used = false;
       pump();
+      anim_kick();
       break;
   }
 }
@@ -390,7 +438,7 @@ static void dict_msg_clear_cb(void *ctx) {
   redraw();
 }
 
-// Mostra un messaggio sopra la legenda del touch per qualche secondo.
+// Mostra un messaggio al posto dello stato per qualche secondo.
 static void show_dict_msg(void) {
   if (s_dict_msg_timer) app_timer_cancel(s_dict_msg_timer);
   s_dict_msg_timer = app_timer_register(4000, dict_msg_clear_cb, NULL);
@@ -404,10 +452,11 @@ static void dictation_cb(DictationSession *session, DictationSessionStatus statu
     s_text[TEXT_MAX] = '\0';
     s_text_pending = true;
     pump();
-    snprintf(s_dict_msg, sizeof(s_dict_msg), TR("Scritto: %s", "Typed: %s"), transcription);
-  } else {
-    snprintf(s_dict_msg, sizeof(s_dict_msg), TR("Dettatura %s", "Dictation %s"), dict_error(status));
+    s_dict_msg[0] = '\0';
+    ui_sent();   // animazione "inviato" di PebbleOS
+    return;
   }
+  snprintf(s_dict_msg, sizeof(s_dict_msg), TR("Dettatura %s", "Dictation %s"), dict_error(status));
   show_dict_msg();
 }
 
@@ -430,6 +479,7 @@ static void start_dictation(void) {
 #define BACK_DELAY_MS 350
 
 static AppTimer *s_back_timer;
+static bool s_up_held, s_down_held, s_combo;   // SU+GIU insieme = aiuto
 
 // SU/GIU: scroll verticale; con un dito appoggiato sul touch, orizzontale
 // (SU = sinistra, GIU = destra). Il tocco allora non vale più come tap,
@@ -446,21 +496,56 @@ static void scroll_btn(bool up) {
   pump();
 }
 
-static void up_click(ClickRecognizerRef r, void *ctx) { scroll_btn(true); }
-static void down_click(ClickRecognizerRef r, void *ctx) { scroll_btn(false); }
-static void select_click(ClickRecognizerRef r, void *ctx) { enqueue("tap", NULL); pump(); }
-// SELECT premuto 2 volte = app recenti, 3 volte = cambia modalità Locale/Remota
-// (lo fa la parte JS sul telefono; qui solo una vibrazione di conferma).
+static void up_click(ClickRecognizerRef r, void *ctx) {
+  if (s_combo || help_eats()) return;
+  scroll_btn(true);
+}
+static void down_click(ClickRecognizerRef r, void *ctx) {
+  if (s_combo || help_eats()) return;
+  scroll_btn(false);
+}
+
+// SU e GIU premuti insieme aprono (o chiudono) l'aiuto. I clic dei due tasti
+// vengono ignorati finché non si rilasciano entrambi.
+static void combo_check(void) {
+  if (s_up_held && s_down_held && !s_combo) {
+    s_combo = true;
+    if (!help_eats()) help_open();
+  }
+}
+static void up_raw_down(ClickRecognizerRef r, void *ctx) { s_up_held = true; combo_check(); }
+static void down_raw_down(ClickRecognizerRef r, void *ctx) { s_down_held = true; combo_check(); }
+static void up_raw_up(ClickRecognizerRef r, void *ctx) {
+  s_up_held = false;
+  if (!s_down_held) s_combo = false;
+}
+static void down_raw_up(ClickRecognizerRef r, void *ctx) {
+  s_down_held = false;
+  if (!s_up_held) s_combo = false;
+}
+
+static void select_click(ClickRecognizerRef r, void *ctx) {
+  if (help_eats()) return;
+  ui_flash();
+  enqueue("tap", NULL);
+  pump();
+}
+// SELECT premuto 2 volte = app recenti, 3 volte = accende o spegne l'inclinazione.
+// Col multi-clic l'orologio aspetta di contare i clic, quindi non parte nessun tap per sbaglio.
 static void select_multi(ClickRecognizerRef r, void *ctx) {
+  if (help_eats()) return;
   if (click_number_of_clicks_counted(r) >= 3) {
-    vibes_short_pulse();
-    enqueue("mode", NULL);
+    tilt_set(!s_tilt_on);
   } else {
     enqueue("recents", NULL);
   }
   pump();
 }
-static void select_long(ClickRecognizerRef r, void *ctx) { enqueue("home", NULL); pump(); }
+static void select_long(ClickRecognizerRef r, void *ctx) {
+  if (help_eats()) return;
+  enqueue("home", NULL);
+  pump();
+}
 
 // BACK: tenuto premuto, è PebbleOS stesso a chiudere l'app, ma al rilascio
 // arriva comunque il clic singolo. Per non mandare anche "indietro" il comando
@@ -473,12 +558,17 @@ static void back_send_cb(void *ctx) {
 }
 
 // Secondo clic mentre il primo è ancora in attesa = doppio BACK:
-// niente "indietro", si accende o spegne l'inclinazione.
+// niente "indietro", si cambia dispositivo (telefono / Via Wi-Fi). Lo fa la parte
+// JS sul telefono; qui solo una vibrazione di conferma.
 static void back_click(ClickRecognizerRef r, void *ctx) {
+  if (help_eats()) return;
   if (s_back_timer) {
     app_timer_cancel(s_back_timer);
     s_back_timer = NULL;
-    tilt_set(!s_tilt_on);
+    vibes_short_pulse();
+    ui_mode_pressed();
+    enqueue("mode", NULL);
+    pump();
     return;
   }
   s_back_timer = app_timer_register(BACK_DELAY_MS, back_send_cb, NULL);
@@ -491,218 +581,569 @@ static void click_config(void *ctx) {
   window_multi_click_subscribe(BUTTON_ID_SELECT, 2, 3, 0, true, select_multi);
   window_long_click_subscribe(BUTTON_ID_SELECT, 500, select_long, NULL);
   window_single_click_subscribe(BUTTON_ID_BACK, back_click);
+  window_raw_click_subscribe(BUTTON_ID_UP, up_raw_down, up_raw_up, NULL);
+  window_raw_click_subscribe(BUTTON_ID_DOWN, down_raw_down, down_raw_up, NULL);
 }
 
-// ------------------------------------------------------------------ finestra
+// ------------------------------------------------------------------ grafica
 //
-// Schermata: accanto a ogni pulsante fisico la sua funzione (con una tacca
-// arancione sul bordo); in alto al centro il dispositivo comandato (telefono o
-// simbolo Wi-Fi) con un pallino verde/rosso per la connessione; in basso a sinistra
-// i gesti del touch meno ovvi. Tema chiaro o scuro, scelto nelle impostazioni.
+// Stile PebbleOS: sfondo verde (cursore sul telefono) o blu (via Wi-Fi),
+// grigio se non collegato; in alto a sinistra, accanto a INDIETRO, la piccola
+// icona del dispositivo; al centro l'icona grande (puntatore, giallo mentre
+// premi, oppure il piatto del tilt con la pallina che segue il polso); a destra
+// la barra dei pulsanti. Il passaggio puntatore <-> tilt è un'animazione PDC
+// disegnata da Bart (resources/data/puntatore_tilt.pdc); il cambio di
+// dispositivo e l'aiuto si aprono col "foglio che si dispiega" di PebbleOS.
 
-#define Y_UP 40      // altezza dei pulsanti BACK e SU
-#define Y_DEV 32     // icona del dispositivo (in alto al centro)
-#define Y_SEL 114    // SELECT
-#define Y_DOWN 190   // GIU
-#define ROW_H 16     // altezza di una riga della legenda
+#define BAR_W 30          // barra dei pulsanti a destra
+#define Y_UP 40           // altezza dei pulsanti BACK e SU
+#define Y_SEL 114         // SELECT
+#define Y_DOWN 190        // GIU
+#define ICON_CY 108       // centro dell'icona grande
+#define BALL_MAX 26       // spostamento massimo della pallina dal centro del piatto
+#define SHEET_MS 400      // durata del foglio che si apre o si chiude (12 fotogrammi)
+#define TICK_MS 33        // passo delle animazioni
+#define BTN_N 8           // frecce della barra: 8 righe, larghe 16 px
+#define DOT_D 14          // pallino centrale: 14 px
+#define HELP_TOP 2        // spazio vuoto sopra le lettere GOTHIC_14 (per centrare l'aiuto)
+#define STATUS_BASE 17    // dall'alto della scritta GOTHIC_18_BOLD alla sua ultima riga di pixel (misurato)
+#define SENT_HOLD_MS 500  // l'animazione "inviato" resta ferma un attimo alla fine
+#define FLASH_MS 160      // puntatore giallo dopo un clic di SELECT
+#define PERSIST_HELP 4    // aiuto già visto (la prima volta si apre da solo)
 
-typedef struct {
-  GColor bg, fg, sub, frame, title, tilt, err, ok;
-} Theme;
+static GDrawCommandSequence *s_morph_seq, *s_sent_seq;
+static bool s_shown_wifi, s_target_known;   // colore mostrato (cambia a fine foglio)
+typedef enum { SHEET_NONE, SHEET_MODE, SHEET_HELP_OPEN, SHEET_HELP_CLOSE } SheetKind;
+static SheetKind s_sheet;
+static uint64_t s_sheet_t0;
+static bool s_help;
+static bool s_morph_on, s_morph_to_tilt;
+static uint64_t s_morph_t0;
+static bool s_sent_on;
+static uint64_t s_sent_t0;
+static uint64_t s_flash_until;
+static int16_t s_ball_x, s_ball_y;
+static AppTimer *s_anim_timer;
 
-static Theme theme(void) {
-  if (s_theme_dark) {
-    return (Theme){ GColorBlack, GColorWhite, GColorLightGray, GColorDarkGray,
-                    GColorOrange, GColorVividCerulean, GColorMelon, GColorGreen };
+static GColor color_byte(int i) { return (GColor){ .argb = (uint8_t)(s_colors >> (8 * i)) }; }
+static GColor accent(bool wifi) { return color_byte(wifi ? 1 : 0); }
+static GColor press_color(void) { return color_byte(2); }
+static int lum(GColor c) { return 2 * c.r + 4 * c.g + c.b; }   // luminosita 0..21
+static GColor s_fg = { .argb = GColorBlackARGB8 };   // colore di scritte e icone sullo sfondo attuale
+static GColor fg_color(void) { return s_fg; }
+// Titoli dell'aiuto (su bianco): il colore dello sfondo, scurito se troppo chiaro.
+static GColor head_color(GColor c) {
+  while (lum(c) > 10) {
+    c.r = c.r ? c.r - 1 : 0;
+    c.g = c.g ? c.g - 1 : 0;
+    c.b = c.b ? c.b - 1 : 0;
   }
-  return (Theme){ GColorWhite, GColorBlack, GColorDarkGray, GColorLightGray,
-                  GColorOrange, GColorCobaltBlue, GColorDarkCandyAppleRed, GColorIslamicGreen };
+  return c;
 }
+static bool all_ok(void) { return s_conn_shown && s_touch_ok; }
+
+static uint32_t seq_total(GDrawCommandSequence *s) {
+  return s ? gdraw_command_sequence_get_total_duration(s) : 0;
+}
+
+static int32_t isqrt(int32_t v) {
+  int32_t r = 0;
+  while ((r + 1) * (r + 1) <= v) r++;
+  return r;
+}
+
+// Pallina del tilt: segue l'inclinazione (stessa direzione del cursore),
+// torna al centro mentre tocchi lo schermo. Ritorna true se si è mossa.
+static bool ball_update(void) {
+  int32_t tx = 0, ty = 0;
+  if (s_tilt_on && !s_touching && !s_tilt_need_base) {
+    tx = (s_tilt_x - s_base_x) / 10;
+    ty = -(s_tilt_y - s_base_y) / 10;
+    int32_t d2 = tx * tx + ty * ty;
+    if (d2 > BALL_MAX * BALL_MAX) {
+      int32_t d = isqrt(d2);
+      tx = tx * BALL_MAX / d;
+      ty = ty * BALL_MAX / d;
+    }
+  }
+  int32_t nx = s_ball_x + (tx - s_ball_x) / 3, ny = s_ball_y + (ty - s_ball_y) / 3;
+  if (nx == s_ball_x && tx != s_ball_x) nx += tx > s_ball_x ? 1 : -1;
+  if (ny == s_ball_y && ty != s_ball_y) ny += ty > s_ball_y ? 1 : -1;
+  bool moved = nx != s_ball_x || ny != s_ball_y;
+  s_ball_x = nx;
+  s_ball_y = ny;
+  return moved;
+}
+
+static uint8_t *s_snap;   // copia della schermata nuova durante il foglio (200x228 byte)
+
+static void sheet_done(void) {
+  if (s_sheet == SHEET_MODE) s_shown_wifi = s_target_wifi;
+  else if (s_sheet == SHEET_HELP_OPEN) s_help = true;
+  s_sheet = SHEET_NONE;
+  if (s_snap) {
+    free(s_snap);
+    s_snap = NULL;
+  }
+}
+
+// Se non c'è memoria per la copia, il foglio salta direttamente alla fine.
+static void sheet_start(SheetKind k) {
+  if (!s_snap) s_snap = malloc(PBL_DISPLAY_WIDTH * PBL_DISPLAY_HEIGHT);
+  s_sheet = k;
+  s_sheet_t0 = 0;   // il tempo parte dal primo fotogramma disegnato, così non salta l'inizio
+  anim_kick();
+}
+
+static void anim_tick(void *ctx) {
+  s_anim_timer = NULL;
+  uint64_t t = now_ms();
+  bool dirty = false;
+  if (s_sheet != SHEET_NONE) {
+    dirty = true;
+    if (s_sheet_t0 && t - s_sheet_t0 >= SHEET_MS) sheet_done();
+  }
+  if (s_morph_on) {
+    dirty = true;
+    if (t - s_morph_t0 >= seq_total(s_morph_seq)) s_morph_on = false;
+  }
+  if (s_sent_on) {
+    dirty = true;
+    if (t - s_sent_t0 >= seq_total(s_sent_seq) + SENT_HOLD_MS) s_sent_on = false;
+  }
+  if (s_flash_until && t >= s_flash_until) {
+    s_flash_until = 0;
+    dirty = true;
+  }
+  if (ball_update()) dirty = true;
+  if (dirty) redraw();
+  if (s_sheet != SHEET_NONE || s_morph_on || s_sent_on || s_flash_until || s_tilt_on || s_ball_x || s_ball_y) {
+    s_anim_timer = app_timer_register(TICK_MS, anim_tick, NULL);
+  }
+}
+
+static void anim_kick(void) {
+  if (!s_anim_timer) s_anim_timer = app_timer_register(TICK_MS, anim_tick, NULL);
+  redraw();
+}
+
+static void ui_tilt_changed(void) {
+  if (!s_morph_seq) return;
+  uint64_t t = now_ms();
+  uint32_t total = seq_total(s_morph_seq);
+  if (s_morph_on) {
+    // Cambio a metà animazione: si riparte dal punto in cui si era, all'indietro.
+    uint32_t el = t - s_morph_t0;
+    if (el > total) el = total;
+    s_morph_t0 = t - (total - el);
+  } else {
+    s_morph_t0 = t;
+  }
+  s_morph_on = true;
+  s_morph_to_tilt = s_tilt_on;
+  anim_kick();
+}
+
+static void ui_target_changed(void) {
+  if (!s_target_known || s_help || s_sheet == SHEET_HELP_OPEN || s_sheet == SHEET_HELP_CLOSE) {
+    s_shown_wifi = s_target_wifi;
+    s_target_known = true;
+    redraw();
+    return;
+  }
+  if (s_sheet == SHEET_MODE) return;   // già in corso: alla fine mostra s_target_wifi
+  if (s_target_wifi == s_shown_wifi) return;
+  sheet_start(SHEET_MODE);
+}
+
+// BACK 2 volte: l'animazione parte subito, senza aspettare la risposta del
+// telefono; se il telefono dice altro, quando arriva "target" si torna indietro.
+static void ui_mode_pressed(void) {
+  if (!s_target_known || s_sheet != SHEET_NONE || s_help) return;
+  s_target_wifi = !s_target_wifi;
+  ui_target_changed();
+}
+
+static void ui_sent(void) {
+  if (!s_sent_seq) return;
+  s_sent_on = true;
+  s_sent_t0 = now_ms();
+  anim_kick();
+}
+
+static void ui_flash(void) {
+  s_flash_until = now_ms() + FLASH_MS;
+  anim_kick();
+}
+
+static void help_open(void) {
+  if (s_help || s_sheet == SHEET_HELP_OPEN) return;
+  if (s_sheet == SHEET_MODE) s_shown_wifi = s_target_wifi;
+  sheet_start(SHEET_HELP_OPEN);
+}
+
+static void help_close(void) {
+  if (!s_help && s_sheet != SHEET_HELP_OPEN) return;
+  s_help = false;
+  persist_write_bool(PERSIST_HELP, true);
+  sheet_start(SHEET_HELP_CLOSE);
+}
+
+static bool help_shown(void) {
+  return s_help || s_sheet == SHEET_HELP_OPEN || s_sheet == SHEET_HELP_CLOSE;
+}
+
+// Con l'aiuto aperto (o mentre si apre/chiude) i tasti servono solo a
+// chiuderlo: niente comandi al dispositivo. Il touch viene ignorato.
+static bool help_eats(void) {
+  if (s_help || s_sheet == SHEET_HELP_OPEN) {
+    help_close();
+    return true;
+  }
+  return s_sheet == SHEET_HELP_CLOSE;
+}
+
+// --- disegno
 
 static GFont font(const char *key) { return fonts_get_system_font(key); }
 
 static void draw_text(GContext *ctx, const char *s, const char *f, GRect r, GTextAlignment a) {
-  graphics_draw_text(ctx, s, font(f), r, GTextOverflowModeTrailingEllipsis, a, NULL);
+  graphics_draw_text(ctx, s, font(f), r, GTextOverflowModeWordWrap, a, NULL);
 }
 
-static int text_w(const char *s, const char *f) {
-  return graphics_text_layout_get_content_size(s, font(f), GRect(0, 0, 200, 30),
-                                               GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft).w;
+static int text_h(const char *s, const char *f, int w) {
+  return graphics_text_layout_get_content_size(s, font(f), GRect(0, 0, w, 300),
+                                               GTextOverflowModeWordWrap, GTextAlignmentLeft).h;
 }
 
-// Testo con il centro verticale in cy. I font Gothic hanno spazio vuoto sopra
-// le lettere: lo spostamento compensa (14 px -> 9, 18 px -> 12).
-static void text_at(GContext *ctx, const char *s, const char *f, int x, int cy, GTextAlignment a, int w) {
-  int up = (strcmp(f, FONT_KEY_GOTHIC_18_BOLD) == 0) ? 12 : 9;
-  GRect r = (a == GTextAlignmentRight) ? GRect(x - w, cy - up, w, 24) : GRect(x, cy - up, w, 24);
-  draw_text(ctx, s, f, r, a);
-}
-
-// Tacca sul bordo sinistro (left = true) o destro, centrata su y.
-static void draw_tab(GContext *ctx, int w, int y, bool left) {
-  graphics_context_set_fill_color(ctx, GColorOrange);
-  if (left) {
-    graphics_fill_rect(ctx, GRect(0, y - 11, 4, 22), 2, GCornersRight);
-  } else {
-    graphics_fill_rect(ctx, GRect(w - 4, y - 11, 4, 22), 2, GCornersLeft);
-  }
-}
-
-// Triangolo pieno di 5 righe centrato in (cx, cy): dir 0 = su, 1 = giu, 2 = sinistra.
+// Triangolo pieno centrato in (cx, cy): dir 0 = su, 1 = giu, 2 = sinistra, 3 = destra.
+// n righe, largo 2n pixel (da cx - n a cx + n - 1, come il pallino).
 static void draw_tri(GContext *ctx, int cx, int cy, int dir, int n) {
   for (int i = 0; i < n; i++) {
-    int k = (dir == 0) ? i : n - 1 - i;          // su: la punta in alto
-    if (dir == 2) {
-      graphics_draw_line(ctx, GPoint(cx - n / 2 + i, cy - i), GPoint(cx - n / 2 + i, cy + i));
+    int k = (dir == 0 || dir == 2) ? i : n - 1 - i;   // la punta verso dir
+    if (dir >= 2) {
+      int x = cx - n / 2 + i;
+      graphics_draw_line(ctx, GPoint(x, cy - k - 1), GPoint(x, cy + k));
     } else {
       int y = cy - n / 2 + i;
-      graphics_draw_line(ctx, GPoint(cx - k, y), GPoint(cx + k, y));
+      graphics_draw_line(ctx, GPoint(cx - k - 1, y), GPoint(cx + k, y));
     }
   }
 }
 
-// Riquadro 12x12 con la H centrata (= tieni premuto). (x, cy) = bordo sinistro, centro.
-static void draw_hold(GContext *ctx, int x, int cy, const Theme *t) {
-  int y = cy - 6;
-  graphics_context_set_fill_color(ctx, t->fg);
-  graphics_fill_rect(ctx, GRect(x, y, 12, 12), 2, GCornersAll);
-  graphics_context_set_fill_color(ctx, t->bg);
-  graphics_fill_rect(ctx, GRect(x + 3, y + 3, 2, 6), 0, GCornerNone);   // asta sinistra
-  graphics_fill_rect(ctx, GRect(x + 7, y + 3, 2, 6), 0, GCornerNone);   // asta destra
-  graphics_fill_rect(ctx, GRect(x + 5, y + 5, 2, 2), 0, GCornerNone);   // traversa
+// Spicchio d'arco da -45 a +45 gradi attorno alla verticale sopra (cx, cy).
+static void draw_arc45(GContext *ctx, int cx, int cy, int r) {
+  GRect b = GRect(cx - r, cy - r, 2 * r + 1, 2 * r + 1);
+  graphics_draw_arc(ctx, b, GOvalScaleModeFitCircle, DEG_TO_TRIGANGLE(315), DEG_TO_TRIGANGLE(360));
+  graphics_draw_arc(ctx, b, GOvalScaleModeFitCircle, 0, DEG_TO_TRIGANGLE(45));
 }
 
-// Spicchio d'anello di raggio esterno rad e spessore th, da -45 a +45 gradi
-// attorno alla verticale sopra (bx, by): una fascia del ventaglio Wi-Fi
-// (con th = rad diventa lo spicchio pieno in basso).
-static void draw_wave(GContext *ctx, int bx, int by, int rad, int th) {
-  GRect r = GRect(bx - rad, by - rad, 2 * rad + 1, 2 * rad + 1);
-  graphics_fill_radial(ctx, r, GOvalScaleModeFitCircle, th, DEG_TO_TRIGANGLE(315), DEG_TO_TRIGANGLE(360));
-  graphics_fill_radial(ctx, r, GOvalScaleModeFitCircle, th, 0, DEG_TO_TRIGANGLE(45));
-}
-
-// Icona del dispositivo comandato, centrata in (cx, cy), con il pallino di connessione.
-static void draw_device(GContext *ctx, int cx, int cy, bool connected, const Theme *t) {
-  GPoint dot;
-  if (s_target_wifi) {
-    // Simbolo Wi-Fi a ventaglio: tre fasce piene, alto come l'icona del telefono.
-    const int bx = cx, by = cy + 9;
-    graphics_context_set_fill_color(ctx, t->fg);
-    draw_wave(ctx, bx, by, 5, 5);
-    draw_wave(ctx, bx, by, 11, 4);
-    draw_wave(ctx, bx, by, 17, 4);
-    dot = GPoint(cx + 13, cy - 9);
+// Piccola icona del dispositivo comandato (solo contorno), centrata in (cx, cy).
+static void draw_device(GContext *ctx, int cx, int cy, bool wifi, GColor c) {
+  graphics_context_set_stroke_color(ctx, c);
+  graphics_context_set_fill_color(ctx, c);
+  graphics_context_set_stroke_width(ctx, 2);
+  if (wifi) {
+    // vicino al bordo sinistro, centrato in altezza come il telefono
+    graphics_context_set_stroke_width(ctx, 3);
+    draw_arc45(ctx, cx + 1, cy + 8, 15);
+    draw_arc45(ctx, cx + 1, cy + 8, 9);
+    graphics_fill_circle(ctx, GPoint(cx + 1, cy + 6), 3);
   } else {
-    GRect r = GRect(cx - 6, cy - 10, 13, 21);
-    graphics_context_set_stroke_color(ctx, t->fg);
-    graphics_context_set_stroke_width(ctx, 1);
-    graphics_draw_round_rect(ctx, r, 3);
-    graphics_draw_round_rect(ctx, grect_inset(r, GEdgeInsets(1)), 2);
-    dot = GPoint(r.origin.x + r.size.w - 1, r.origin.y + 1);
+    graphics_draw_round_rect(ctx, GRect(cx - 6, cy - 11, 13, 22), 3);
+    graphics_draw_line(ctx, GPoint(cx - 1, cy - 7), GPoint(cx + 1, cy - 7));
   }
-  graphics_context_set_fill_color(ctx, t->bg);
-  graphics_fill_circle(ctx, dot, 6);
-  graphics_context_set_fill_color(ctx, connected ? t->ok : GColorRed);
-  graphics_fill_circle(ctx, dot, 4);
+  graphics_context_set_stroke_width(ctx, 1);
+}
+
+// Colori dei comandi di un fotogramma: forma principale (puntatore o piatto)
+// e pallina. Il PDC è condiviso, quindi si reimpostano a ogni disegno.
+static void paint_frame(GDrawCommandFrame *f, GColor stroke, GColor fill, bool hide_ball) {
+  GDrawCommandList *l = gdraw_command_frame_get_command_list(f);
+  uint32_t n = gdraw_command_list_get_num_commands(l);
+  for (uint32_t i = 0; i < n; i++) {
+    GDrawCommand *c = gdraw_command_list_get_command(l, i);
+    if (i == 0) {
+      gdraw_command_set_stroke_color(c, stroke);
+      gdraw_command_set_fill_color(c, fill);
+    } else {
+      gdraw_command_set_fill_color(c, GColorBlack);
+      gdraw_command_set_hidden(c, hide_ball);
+    }
+  }
+}
+
+static void draw_big_icon(GContext *ctx, int cx, int cy) {
+  uint64_t t = now_ms();
+  if (s_sent_on && s_sent_seq) {
+    uint32_t el = t - s_sent_t0, total = seq_total(s_sent_seq);
+    if (el >= total) el = total - 1;
+    GDrawCommandFrame *f = gdraw_command_sequence_get_frame_by_elapsed(s_sent_seq, el);
+    GSize sz = gdraw_command_sequence_get_bounds_size(s_sent_seq);
+    if (f) gdraw_command_frame_draw(ctx, s_sent_seq, f, GPoint(cx - sz.w / 2, cy - sz.h / 2));
+    return;
+  }
+  if (!s_morph_seq) return;
+  GSize sz = gdraw_command_sequence_get_bounds_size(s_morph_seq);
+  GPoint o = GPoint(cx - sz.w / 2, cy - sz.h / 2);
+  GDrawCommandFrame *f;
+  bool steady_tilt = false;
+  if (s_morph_on) {
+    uint32_t total = seq_total(s_morph_seq), el = t - s_morph_t0;
+    if (el >= total) el = total - 1;
+    if (!s_morph_to_tilt) el = total - 1 - el;
+    f = gdraw_command_sequence_get_frame_by_elapsed(s_morph_seq, el);
+  } else {
+    uint32_t n = gdraw_command_sequence_get_num_frames(s_morph_seq);
+    f = gdraw_command_sequence_get_frame_by_index(s_morph_seq, s_tilt_on ? n - 1 : 0);
+    steady_tilt = s_tilt_on;
+  }
+  if (!f) return;
+  bool pressed = !s_tilt_on && !s_morph_on && (s_touching || s_flash_until);
+  paint_frame(f, GColorBlack,   // contorno del puntatore sempre nero
+              pressed ? press_color() : GColorWhite, steady_tilt);
+  gdraw_command_frame_draw(ctx, s_morph_seq, f, o);
+  if (steady_tilt) {
+    graphics_context_set_fill_color(ctx, GColorBlack);
+    graphics_fill_circle(ctx, GPoint(cx + s_ball_x, cy + s_ball_y), 11);
+  }
+}
+
+static const char *status_text(bool wifi) {
+  if (s_dict_msg[0]) return s_dict_msg;
+  if (!s_touch_ok) return TR("Touch non disponibile", "Touch unavailable");
+  if (!s_conn_shown) return s_status[0] ? s_status : TR("Avvio...", "Starting...");
+  return wifi ? TR("Dispositivo collegato", "Device connected") : TR("Telefono collegato", "Phone connected");
+}
+
+
+// Barra dei pulsanti, sopra a tutto. Con un dito sul touch SU/GIU scorrono di lato.
+static void draw_bar(GContext *ctx, GRect b) {
+  const int w = b.size.w, h = b.size.h, cw = w - BAR_W;
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(cw, 0, BAR_W, h), 0, GCornerNone);
+  graphics_context_set_stroke_width(ctx, 1);   // il PDC del puntatore lascia lo spessore cambiato
+  graphics_context_set_stroke_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  const bool side = s_touching && !s_dragging;
+  const int bx = cw + BAR_W / 2;
+  draw_tri(ctx, bx, Y_UP, side ? 2 : 0, BTN_N);
+  graphics_fill_rect(ctx, GRect(bx - DOT_D / 2, Y_SEL - DOT_D / 2, DOT_D, DOT_D), DOT_D / 2, GCornersAll);
+  draw_tri(ctx, bx, Y_DOWN, side ? 3 : 1, BTN_N);
+}
+
+static void draw_main(GContext *ctx, GRect b, bool wifi) {
+  const int w = b.size.w, cw = w - BAR_W;
+  const GColor bg = all_ok() ? accent(wifi) : GColorLightGray;
+  // Testi e icone piccole (il contorno del puntatore resta nero): il colore scelto, o (automatico) bianco
+  // sugli sfondi scuri e nero sugli altri.
+  const uint8_t txt_byte = (uint8_t)(s_colors >> 24);
+  s_fg = txt_byte ? (GColor){ .argb = txt_byte } : (lum(bg) < 9 ? GColorWhite : GColorBlack);
+  graphics_context_set_fill_color(ctx, bg);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+
+  draw_device(ctx, 18, Y_UP, wifi, fg_color());
+  draw_big_icon(ctx, cw / 2, ICON_CY);
+
+  // Scritta di stato: la linea di base dell'ultima riga alla punta della freccia GIU.
+  const char *txt = status_text(wifi);
+  const int tw = cw - 12;
+  const int one = text_h("A", FONT_KEY_GOTHIC_18_BOLD, tw), all = text_h(txt, FONT_KEY_GOTHIC_18_BOLD, tw);
+  const int tip = Y_DOWN - BTN_N / 2 + BTN_N - 1;
+  graphics_context_set_text_color(ctx, fg_color());
+  draw_text(ctx, txt, FONT_KEY_GOTHIC_18_BOLD, GRect(6, tip - STATUS_BASE - (all - one), tw, all + 4),
+            GTextAlignmentCenter);
+
+  draw_bar(ctx, b);
+}
+
+// Foglio che si dispiega: la stessa animazione delle notifiche di PebbleOS
+// ("SpiderStretchExpandToApp", 12 fotogrammi). I vertici vengono dai disegni
+// ufficiali (design/pebble-ufficiali/pebbleos/modal_expand_to_app, schermo
+// 144x168, in mezzi pixel). Dentro la forma si vede già la schermata nuova,
+// fuori quella vecchia; il bordo è nero e spesso.
+typedef struct { int16_t p[4][2]; uint8_t stroke; } SheetKey;
+static const SheetKey SHEET_KEYS[] = {
+  { { {145, 169}, {137, 174}, {156, 184}, {145, 169} }, 12 },   // 2: macchia
+  { { {144, 168}, {129, 190}, {209, 252}, {144, 168} }, 14 },   // 3
+  { { {144, 168}, { 56, 293}, {215, 260}, {144, 168} }, 8 },    // 4
+  { { {142, 171}, { 47, 306}, {203, 249}, {142, 171} }, 8 },    // 5
+  { { {141, 167}, { 44, 310}, {199, 244}, {141, 167} }, 8 },    // 6
+  { { { 34,  42}, { 49, 284}, {199, 245}, {145, 167} }, 8 },    // 7
+  { { {  1,   1}, { 49, 285}, {199, 245}, {153, 160} }, 8 },    // 8
+  { { { -6,  -5}, { 49, 285}, {200, 246}, {282,   6} }, 4 },    // 9
+  { { { -7,  -8}, { 47, 286}, {200, 246}, {296, -12} }, 4 },    // 10
+  { { { -8,  -7}, { 41, 295}, {204, 249}, {294,  -7} }, 4 },    // 11
+};
+#define SHEET_FRAMES 12
+#define SCR_PHONE 0
+#define SCR_WIFI 1
+#define SCR_HELP 2
+
+static void draw_help(GContext *ctx, GRect b);
+
+static void draw_screen(GContext *ctx, GRect b, int scr) {
+  if (scr == SCR_HELP) draw_help(ctx, b);
+  else draw_main(ctx, b, scr == SCR_WIFI);
+}
+
+static bool snap_frame(GContext *ctx, GRect b, bool save) {
+  GBitmap *fb = graphics_capture_frame_buffer(ctx);
+  if (!fb) return false;
+  for (int y = 0; y < b.size.h; y++) {
+    GBitmapDataRowInfo ri = gbitmap_get_data_row_info(fb, y);
+    if (save) memcpy(s_snap + y * b.size.w, ri.data, b.size.w);
+  }
+  graphics_release_frame_buffer(ctx, fb);
+  return true;
+}
+
+// Copia nel framebuffer, dalla schermata salvata, i pixel dentro il poligono.
+static void paste_inside(GContext *ctx, GRect b, const GPoint *pt) {
+  GBitmap *fb = graphics_capture_frame_buffer(ctx);
+  if (!fb) return;
+  const int w = b.size.w;
+  for (int y = 0; y < b.size.h; y++) {
+    int32_t yc = y * 16 + 8, xs[4];
+    int n = 0;
+    for (int i = 0; i < 4; i++) {
+      GPoint a = pt[i], c = pt[(i + 1) % 4];
+      int32_t ay = a.y * 16, cy = c.y * 16;
+      if ((ay <= yc && yc < cy) || (cy <= yc && yc < ay)) {
+        xs[n++] = (a.x * 16 + (yc - ay) * (c.x - a.x) * 16 / (cy - ay)) / 16;
+      }
+    }
+    for (int i = 1; i < n; i++) {   // ordina (al massimo 4 valori)
+      for (int j = i; j > 0 && xs[j - 1] > xs[j]; j--) { int32_t t = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t; }
+    }
+    GBitmapDataRowInfo ri = gbitmap_get_data_row_info(fb, y);
+    for (int i = 0; i + 1 < n; i += 2) {
+      int x0 = xs[i] < 0 ? 0 : xs[i], x1 = xs[i + 1] > w ? w : xs[i + 1];
+      if (x1 > x0) memcpy(ri.data + x0, s_snap + y * w + x0, x1 - x0);
+    }
+  }
+  graphics_release_frame_buffer(ctx, fb);
+}
+
+// Disegna il fotogramma f (0..11) del passaggio dalla schermata out a quella in.
+static void draw_sheet(GContext *ctx, GRect b, int f, int in, int out) {
+  const int w = b.size.w, h = b.size.h;
+  if (f >= SHEET_FRAMES - 1 || !s_snap) {
+    draw_screen(ctx, b, in);
+    return;
+  }
+  if (f >= 2) {
+    draw_screen(ctx, b, in);
+    snap_frame(ctx, b, true);
+  }
+  draw_screen(ctx, b, out);
+  if (f == 0) {   // 1: punto nero al centro
+    graphics_context_set_fill_color(ctx, GColorBlack);
+    graphics_fill_circle(ctx, GPoint(w / 2, h / 2), 9);
+    if (in != SCR_HELP) draw_bar(ctx, b);
+    return;
+  }
+  const SheetKey *k = &SHEET_KEYS[f - 1];
+  static GPoint pts[4];
+  for (int i = 0; i < 4; i++) {
+    pts[i] = GPoint(k->p[i][0] * w / 288, k->p[i][1] * h / 336);
+  }
+  if (f >= 2) paste_inside(ctx, b, pts);
+  GPathInfo info = { .num_points = 4, .points = pts };
+  GPath *path = gpath_create(&info);
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  if (f == 1) {
+    graphics_context_set_fill_color(ctx, GColorBlack);
+    gpath_draw_filled(ctx, path);
+  }
+  graphics_context_set_stroke_width(ctx, k->stroke * w / 144);
+  gpath_draw_outline(ctx, path);
+  graphics_context_set_stroke_width(ctx, 1);
+  gpath_destroy(path);
+  if (in != SCR_HELP) draw_bar(ctx, b);   // solo l'aiuto copre la barra
+}
+
+static void draw_help(GContext *ctx, GRect b) {
+  const int w = b.size.w;
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+  graphics_context_set_text_color(ctx, GColorBlack);
+  static const char *const it[] = {
+    "#Touch",
+    "Scorri: muovi il cursore",
+    "Tocca: clic \xc2\xb7 3 tocchi: detta",
+    "Tieni e solleva: pressione lunga",
+    "Tieni e scorri: trascina",
+    "#Tasti",
+    "SU/GI\xc3\x99: scorri",
+    "Dito + SU/GI\xc3\x99: di lato",
+    "Centrale: clic \xc2\xb7 2x recenti \xc2\xb7 3x tilt",
+    "Centrale tenuto: Home",
+    "Indietro 2x: cambia dispositivo",
+    "Indietro tenuto: esci",
+    "SU+GI\xc3\x99: aiuto \xc2\xb7 un tasto lo chiude",
+    NULL,
+  };
+  static const char *const en[] = {
+    "#Touch",
+    "Slide: move the cursor",
+    "Touch: click \xc2\xb7 3 taps: dictate",
+    "Hold and lift: long press",
+    "Hold and slide: drag",
+    "#Buttons",
+    "UP/DOWN: scroll",
+    "Finger + UP/DOWN: sideways",
+    "Middle: click \xc2\xb7 2x recents \xc2\xb7 3x tilt",
+    "Hold middle: Home",
+    "Back 2x: switch device",
+    "Hold Back: exit",
+    "UP+DOWN: help \xc2\xb7 any key closes",
+    NULL,
+  };
+  const char *const *rows = s_en ? en : it;
+  // Prima si misura tutto, poi si centra in altezza.
+  int total = 0;
+  for (int i = 0; rows[i]; i++) {
+    const bool head = rows[i][0] == '#';
+    const char *f = head ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14;
+    total += text_h(head ? rows[i] + 1 : rows[i], f, w - 12) + (head ? 0 : 2);
+  }
+  int y = (b.size.h - total) / 2 - HELP_TOP;
+  const GColor hc = head_color(accent(s_target_wifi));
+  for (int i = 0; rows[i]; i++) {
+    const bool head = rows[i][0] == '#';
+    const char *s = head ? rows[i] + 1 : rows[i];
+    const char *f = head ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14;
+    graphics_context_set_text_color(ctx, head ? hc : GColorBlack);
+    int th = text_h(s, f, w - 12);
+    draw_text(ctx, s, f, GRect(6, y, w - 12, th + 4), GTextAlignmentLeft);
+    y += th + (head ? 0 : 2);
+  }
 }
 
 static void canvas_update(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
-  const int w = b.size.w, h = b.size.h;
-  const Theme t = theme();
-  const bool connected = s_conn;
-
-  graphics_context_set_fill_color(ctx, t.bg);
-  graphics_fill_rect(ctx, b, 0, GCornerNone);
-
-  draw_tab(ctx, w, Y_UP, true);
-  draw_tab(ctx, w, Y_UP, false);
-  draw_tab(ctx, w, Y_SEL, false);
-  draw_tab(ctx, w, Y_DOWN, false);
-
-  graphics_context_set_text_color(ctx, t.fg);
-  graphics_context_set_stroke_color(ctx, t.fg);
-  graphics_context_set_stroke_width(ctx, 1);
-
-  // BACK
-  draw_tri(ctx, 12, Y_UP - 3, 2, 5);
-  text_at(ctx, TR("Indietro", "Back"), FONT_KEY_GOTHIC_18_BOLD, 19, Y_UP - 3, GTextAlignmentLeft, 80);
-  if (s_tilt_on) graphics_context_set_text_color(ctx, t.tilt);
-  else graphics_context_set_text_color(ctx, t.sub);
-  text_at(ctx, s_tilt_on ? TR("inclina ON", "tilt ON") : TR("2x inclina", "2x tilt"), s_tilt_on ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14,
-          9, Y_UP + 13, GTextAlignmentLeft, 80);
-
-  // SU
-  graphics_context_set_text_color(ctx, t.fg);
-  draw_tri(ctx, w - 14, Y_UP - 3, 0, 5);
-  text_at(ctx, "Scroll", FONT_KEY_GOTHIC_18_BOLD, w - 21, Y_UP - 3, GTextAlignmentRight, 80);
-
-  // Dispositivo e connessione
-  draw_device(ctx, w / 2, Y_DEV, connected, &t);
-  if (!connected || !s_touch_ok) {
-    graphics_context_set_text_color(ctx, t.err);
-    text_at(ctx, s_touch_ok ? (s_status[0] ? s_status : TR("Avvio...", "Starting...")) : TR("Touch non disponibile", "Touch unavailable"), FONT_KEY_GOTHIC_14,
-            4, Y_DEV + 38, GTextAlignmentCenter, w - 8);
+  if (s_help && s_sheet == SHEET_NONE) {
+    draw_help(ctx, b);
+    return;
   }
-
-  // SELECT
-  graphics_context_set_text_color(ctx, t.fg);
-  graphics_context_set_fill_color(ctx, t.fg);
-  graphics_fill_circle(ctx, GPoint(w - 14, Y_SEL - 3), 3);
-  text_at(ctx, "Tap", FONT_KEY_GOTHIC_18_BOLD, w - 21, Y_SEL - 3, GTextAlignmentRight, 80);
-  graphics_context_set_text_color(ctx, t.sub);
-  const int rx = w - 9;
-  int cy = Y_SEL + 15;
-  int hw = text_w("Home", FONT_KEY_GOTHIC_14);
-  text_at(ctx, "Home", FONT_KEY_GOTHIC_14, rx, cy, GTextAlignmentRight, 80);
-  draw_hold(ctx, rx - hw - 16, cy, &t);
-  text_at(ctx, TR("2x recenti", "2x recents"), FONT_KEY_GOTHIC_14, rx, cy + ROW_H, GTextAlignmentRight, 100);
-  text_at(ctx, s_target_wifi ? TR("3x telefono", "3x phone") : "3x Wi-Fi", FONT_KEY_GOTHIC_14, rx, cy + 2 * ROW_H,
-          GTextAlignmentRight, 100);
-
-  // GIU
-  graphics_context_set_text_color(ctx, t.fg);
-  draw_tri(ctx, w - 14, Y_DOWN - 3, 1, 5);
-  text_at(ctx, "Scroll", FONT_KEY_GOTHIC_18_BOLD, w - 21, Y_DOWN - 3, GTextAlignmentRight, 80);
-
-  // Legenda del touch: riquadro arrotondato che contiene tutte le righe.
-  const char *r2 = TR("+ scorri: trascina", "+ slide: drag");
-  int inner = text_w(r2, FONT_KEY_GOTHIC_14) + 16;
-  const char *r1 = TR("3 tocchi: detta", "3 taps: dictate");
-  int w1 = text_w(r1, FONT_KEY_GOTHIC_14);
-  if (w1 > inner) inner = w1;
-  const int bx = 6, bh = 4 * ROW_H + 10, by = h - 6 - bh, bw = inner + 16;
-  graphics_context_set_stroke_color(ctx, t.frame);
-  graphics_context_set_stroke_width(ctx, 2);
-  graphics_draw_round_rect(ctx, GRect(bx, by, bw, bh), 7);
-  graphics_context_set_stroke_width(ctx, 1);
-  const int tx = bx + 8;
-  int ry = by + 5 + ROW_H / 2;
-  graphics_context_set_text_color(ctx, t.title);
-  text_at(ctx, "Touchpad", FONT_KEY_GOTHIC_14_BOLD, tx, ry, GTextAlignmentLeft, 100);
-  graphics_context_set_text_color(ctx, t.fg);
-  ry += ROW_H;
-  text_at(ctx, r1, FONT_KEY_GOTHIC_14, tx, ry, GTextAlignmentLeft, 120);
-  ry += ROW_H;
-  draw_hold(ctx, tx, ry, &t);
-  text_at(ctx, r2, FONT_KEY_GOTHIC_14, tx + 16, ry, GTextAlignmentLeft, 120);
-  ry += ROW_H;
-  draw_hold(ctx, tx, ry, &t);
-  int pw = text_w("+ ", FONT_KEY_GOTHIC_14);
-  text_at(ctx, "+", FONT_KEY_GOTHIC_14, tx + 16, ry, GTextAlignmentLeft, 20);
-  graphics_context_set_stroke_color(ctx, t.fg);
-  draw_tri(ctx, tx + 16 + pw + 3, ry, 0, 4);
-  draw_tri(ctx, tx + 16 + pw + 12, ry + 1, 1, 4);
-  text_at(ctx, TR(": lato", ": side"), FONT_KEY_GOTHIC_14, tx + 16 + pw + 16, ry, GTextAlignmentLeft, 60);
-
-  // Esito della dettatura: copre per qualche secondo la legenda del touch.
-  if (s_dict_msg[0]) {
-    GRect box = GRect(bx, by, w - 2 * bx, bh);
-    graphics_context_set_fill_color(ctx, GColorPastelYellow);
-    graphics_fill_rect(ctx, box, 7, GCornersAll);
-    graphics_context_set_text_color(ctx, GColorBlack);
-    draw_text(ctx, s_dict_msg, FONT_KEY_GOTHIC_18, GRect(bx + 6, by + 2, box.size.w - 12, bh - 4),
-              GTextAlignmentLeft);
+  const int main_scr = s_shown_wifi ? SCR_WIFI : SCR_PHONE;
+  if (s_sheet == SHEET_NONE) {
+    draw_screen(ctx, b, main_scr);
+    return;
+  }
+  if (!s_sheet_t0) s_sheet_t0 = now_ms();
+  int f = (int)((now_ms() - s_sheet_t0) * SHEET_FRAMES / SHEET_MS);
+  if (f > SHEET_FRAMES - 1) f = SHEET_FRAMES - 1;
+  if (s_sheet == SHEET_MODE) {
+    // Il Wi-Fi è un livello sopra il telefono: verso il Wi-Fi il foglio si apre
+    // (come l'aiuto), tornando al telefono si richiude.
+    if (s_target_wifi) draw_sheet(ctx, b, f, SCR_WIFI, SCR_PHONE);
+    else draw_sheet(ctx, b, SHEET_FRAMES - 1 - f, SCR_WIFI, SCR_PHONE);
+  } else if (s_sheet == SHEET_HELP_OPEN) {
+    draw_sheet(ctx, b, f, SCR_HELP, main_scr);
+  } else {   // chiusura dell'aiuto: lo stesso foglio all'indietro
+    draw_sheet(ctx, b, SHEET_FRAMES - 1 - f, SCR_HELP, main_scr);
   }
 }
 
@@ -720,8 +1161,8 @@ static void window_unload(Window *w) {
 }
 
 static void init(void) {
-  s_theme_dark = persist_read_bool(PERSIST_THEME);
   // Lingua: quella detta dal telefono l'ultima volta; la prima volta quella dell'orologio.
+  if (persist_exists(PERSIST_COLORS)) s_colors = (uint32_t)persist_read_int(PERSIST_COLORS);
   if (persist_exists(PERSIST_LANG)) s_en = persist_read_bool(PERSIST_LANG);
   else s_en = strncmp(i18n_get_system_locale(), "it", 2) != 0;
   s_fast = persist_exists(PERSIST_FAST) ? persist_read_bool(PERSIST_FAST) : true;
@@ -730,6 +1171,9 @@ static void init(void) {
   app_message_register_outbox_sent(outbox_sent);
   app_message_register_outbox_failed(outbox_failed);
   app_message_open(128, 640);
+
+  s_morph_seq = gdraw_command_sequence_create_with_resource(RESOURCE_ID_PUNTATORE_TILT);
+  s_sent_seq = gdraw_command_sequence_create_with_resource(RESOURCE_ID_SENT_SEQUENCE);
 
   s_window = window_create();
   window_set_click_config_provider(s_window, click_config);
@@ -744,6 +1188,7 @@ static void init(void) {
     touch_service_subscribe(touch_handler, NULL);
   }
   redraw();
+  if (!persist_exists(PERSIST_HELP)) help_open();   // la prima volta si mostra l'aiuto
 
   app_timer_register(SEND_INTERVAL_MS, send_timer_cb, NULL);
 }
@@ -753,6 +1198,8 @@ static void deinit(void) {
   if (s_tilt_on) accel_data_service_unsubscribe();
   if (s_dict) dictation_session_destroy(s_dict);
   window_destroy(s_window);
+  if (s_morph_seq) gdraw_command_sequence_destroy(s_morph_seq);
+  if (s_sent_seq) gdraw_command_sequence_destroy(s_sent_seq);
 }
 
 int main(void) {

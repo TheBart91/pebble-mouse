@@ -42,12 +42,13 @@ Open Pebble Mouse on the watch: a green dot next to the phone (or Wi-Fi) icon me
 | UP / DOWN | scroll up / down (keeps scrolling while held) |
 | Finger on the touchscreen + UP / DOWN | scroll left / right |
 | SELECT / twice / hold | tap / recent apps / Home |
-| SELECT 3 times | switch between phone and Wi-Fi device |
+| SELECT 3 times | tilt mode on/off: move the cursor by tilting your wrist |
 | BACK / hold | back / exit the app |
-| BACK twice | tilt mode on/off: move the cursor by tilting your wrist |
+| BACK twice | switch between phone and Wi-Fi device |
+| UP + DOWN together | show the help (it also opens by itself the first time) |
 
 In the Android app you can set cursor speed and acceleration, and with a monitor connected (Samsung DeX) the cursor can move to the external screen.
-In the watch app settings you can choose light or dark theme, *Fast response* or *Battery saver*, and the language (automatic, English, Italian).
+In the watch app settings you can choose the colors (phone background, device background, pressed pointer, text and icons), *Fast response* or *Battery saver*, and the language (automatic, English, Italian).
 
 Tip: if the other device uses the phone's hotspot, prefer the **5 GHz** band: at 2.4 GHz Wi-Fi shares the radio with the watch's Bluetooth and the cursor is a little less responsive.
 
@@ -70,7 +71,7 @@ The PebbleKit JS part only tells the Android app where to send commands and show
 ## Building from source
 
 - **Android app** (`android-app/`, Kotlin): JDK 17 and the Android SDK, then `gradlew assembleDebug` (or `assembleRelease`; release signing data is read from outside the project, see `app/build.gradle.kts`).
-- **Watch app** (`pebble-app/`, C + PebbleKit JS): built with [CloudPebble](https://cloudpebble.repebble.com) or the Pebble SDK, platform `emery`. Message keys, in this order: `cmd`, `dir`, `dx`, `dy`, `status`, `text`, `target`, `theme`, `fast`, `conn`, `lang`.
+- **Watch app** (`pebble-app/`, C + PebbleKit JS): built with [CloudPebble](https://cloudpebble.repebble.com) or the Pebble SDK, platform `emery`. Message keys, in this order: `cmd`, `dir`, `dx`, `dy`, `status`, `text`, `target`, `theme` (the colors), `fast`, `conn`, `lang`.
   The `.pbw` must then declare the Android companion app (`companionApp` in `appinfo.json`), so that the Pebble app also delivers watch messages to it:
   `powershell -ExecutionPolicy Bypass -File tools\add-companion.ps1 -In <downloaded.pbw> -Out pebble-mouse.pbw`
 - `tools/test-client.html`: a small web page to test the cursor from a PC without the watch (`adb forward tcp:8765 tcp:8765`, then connect to `127.0.0.1` with the PIN).
@@ -83,3 +84,5 @@ Bugs and ideas: [GitHub issues](https://github.com/TheBart91/pebble-mouse/issues
 ## License
 
 [MIT](LICENSE). Pebble is a trademark of its respective owner; this is an independent project.
+
+The "sent" animation shown after dictation comes from [pebble-examples/pdc-sequence](https://github.com/pebble-examples/pdc-sequence) (MIT, © 2015 Pebble Technology).

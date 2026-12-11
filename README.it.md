@@ -40,12 +40,13 @@ Apri Pebble Mouse sull'orologio: il bollino verde accanto all'icona del telefono
 | SU / GIÙ | scroll in alto / in basso (continuo se tenuti premuti) |
 | Dito sul touch + SU / GIÙ | scroll a sinistra / destra |
 | SELECT / 2 volte / tenuto | tap / app recenti / Home |
-| SELECT 3 volte | passa dal telefono al dispositivo Wi-Fi e viceversa |
+| SELECT 3 volte | inclinazione sì/no: muovi il cursore inclinando il polso |
 | BACK / tenuto | indietro / esci dall'app |
-| BACK 2 volte | inclinazione sì/no: muovi il cursore inclinando il polso |
+| BACK 2 volte | passa dal telefono al dispositivo Wi-Fi e viceversa |
+| SU + GIÙ insieme | mostra l'aiuto (la prima volta si apre da solo) |
 
 Nell'app Android si regolano velocità e accelerazione del cursore, e con un monitor collegato (Samsung DeX) il cursore può andare sullo schermo esterno.
-Nelle impostazioni dell'app per l'orologio si sceglie il tema chiaro o scuro, *Risposta rapida* o *Risparmio batteria* e la lingua (automatica, inglese, italiano).
+Nelle impostazioni dell'app per l'orologio si scelgono i colori (sfondo telefono, sfondo dispositivo, puntatore premuto, testi e icone), *Risposta rapida* o *Risparmio batteria* e la lingua (automatica, inglese, italiano).
 
 Consiglio: se l'altro dispositivo usa l'hotspot del telefono, meglio la banda **5 GHz**: a 2,4 GHz il Wi-Fi si divide la radio col Bluetooth dell'orologio e il cursore è un po' meno pronto.
 
@@ -68,3 +69,5 @@ Segnalazioni e idee: [GitHub issues](https://github.com/TheBart91/pebble-mouse/i
 ## Licenza
 
 [MIT](LICENSE). Pebble è un marchio dei rispettivi proprietari; questo è un progetto indipendente.
+
+L'animazione "inviato" mostrata dopo la dettatura viene da [pebble-examples/pdc-sequence](https://github.com/pebble-examples/pdc-sequence) (MIT, © 2015 Pebble Technology).
