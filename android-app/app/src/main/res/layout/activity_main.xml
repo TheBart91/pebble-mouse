@@ -1,0 +1,348 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToPadding="false">
+
+    <!-- Larghezza: tutta su telefono, 520dp centrata su tablet (impostata dal codice). -->
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <!-- Intestazione -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_logo" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:text="@string/app_name"
+                android:textColor="@color/text"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Stato -->
+        <LinearLayout
+            android:id="@+id/statusCard"
+            style="@style/Card"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_status">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/statusIcon"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:background="@drawable/bg_oval"
+                    android:gravity="center"
+                    android:importantForAccessibility="no"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/statusTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/status"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:lineSpacingMultiplier="1.15"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Visibili solo quando il servizio è spento -->
+            <LinearLayout
+                android:id="@+id/setupBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/btnAccessibility"
+                    style="@style/AccentButton"
+                    android:text="@string/btn_accessibility" />
+
+                <TextView
+                    android:id="@+id/setupHint"
+                    style="@style/Hint"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/help_text" />
+
+                <TextView
+                    android:id="@+id/btnAppInfo"
+                    style="@style/TextButton"
+                    android:text="@string/btn_app_info" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- PIN -->
+        <LinearLayout style="@style/Card">
+
+            <TextView
+                style="@style/CardLabel"
+                android:text="@string/section_pin" />
+
+            <LinearLayout
+                android:id="@+id/pinBoxes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+
+            <TextView
+                android:id="@+id/btnNewPin"
+                style="@style/TextButton"
+                android:layout_marginTop="4dp"
+                android:text="@string/btn_new_pin" />
+        </LinearLayout>
+
+        <!-- Modalità -->
+        <LinearLayout style="@style/Card">
+
+            <TextView
+                style="@style/CardLabel"
+                android:text="@string/section_mode" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_field"
+                android:orientation="horizontal"
+                android:padding="3dp">
+
+                <TextView
+                    android:id="@+id/segLocal"
+                    style="@style/Segment"
+                    android:text="@string/mode_local" />
+
+                <TextView
+                    android:id="@+id/segRemote"
+                    style="@style/Segment"
+                    android:text="@string/mode_remote" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/modeHint"
+                style="@style/Hint"
+                android:layout_marginTop="10dp" />
+
+            <TextView
+                android:id="@+id/ips"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/text"
+                android:textIsSelectable="true"
+                android:textSize="17sp" />
+        </LinearLayout>
+
+        <!-- Cursore -->
+        <LinearLayout style="@style/Card">
+
+            <TextView
+                style="@style/CardLabel"
+                android:text="@string/section_cursor" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/label_speed"
+                    android:textColor="@color/text"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/sensLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text2"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/sens"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:paddingVertical="10dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/speed_slow"
+                    android:textColor="@color/text2"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/speed_fast"
+                    android:textColor="@color/text2"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <Switch
+                android:id="@+id/accel"
+                style="@style/SwitchRow"
+                android:layout_marginTop="10dp"
+                android:text="@string/switch_accel" />
+
+            <TextView
+                style="@style/Hint"
+                android:text="@string/accel_hint" />
+
+            <Switch
+                android:id="@+id/external"
+                style="@style/SwitchRow"
+                android:layout_marginTop="10dp"
+                android:text="@string/switch_external" />
+
+            <TextView
+                style="@style/Hint"
+                android:text="@string/external_hint" />
+        </LinearLayout>
+
+        <!-- Batteria e avanzate -->
+        <LinearLayout
+            style="@style/Card"
+            android:layout_marginBottom="8dp"
+            android:paddingVertical="4dp">
+
+            <TextView
+                android:id="@+id/btnBattery"
+                style="@style/LinkRow" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/divider" />
+
+            <TextView
+                android:id="@+id/btnDonate"
+                style="@style/LinkRow"
+                android:text="@string/btn_donate" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/divider" />
+
+            <TextView
+                android:id="@+id/btnAdvanced"
+                style="@style/LinkRow"
+                android:text="@string/section_advanced" />
+
+            <LinearLayout
+                android:id="@+id/advancedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="12dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/label_port"
+                        android:textColor="@color/text"
+                        android:textSize="15sp" />
+
+                    <EditText
+                        android:id="@+id/port"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_field"
+                        android:importantForAutofill="no"
+                        android:inputType="number"
+                        android:maxLength="5"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="@color/text"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/btnPort"
+                        style="@style/TextButton"
+                        android:layout_marginStart="8dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="@string/btn_apply_port" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/Hint"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/help_text" />
+
+                <TextView
+                    android:id="@+id/btnAccessibility2"
+                    style="@style/TextButton"
+                    android:text="@string/btn_accessibility" />
+
+                <TextView
+                    android:id="@+id/btnAppInfo2"
+                    style="@style/TextButton"
+                    android:text="@string/btn_app_info" />
+
+                <TextView
+                    android:id="@+id/btnSource"
+                    style="@style/TextButton"
+                    android:text="@string/btn_source" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

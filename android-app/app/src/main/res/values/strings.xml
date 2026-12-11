@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Testi in inglese (lingua di base). L'italiano è in values-it/strings.xml. -->
+<resources>
+    <string name="app_name">Pebble Mouse</string>
+    <string name="service_label">Pebble Mouse</string>
+    <string name="service_description">Shows a cursor on the screen and simulates taps, long presses, scrolling and \"back\" when commanded by the Pebble (or the test client). Types the text dictated on the watch into the active text field: for this it can read the focused field. It does not store or send the screen content.</string>
+
+    <string name="btn_accessibility">Open accessibility settings</string>
+    <string name="btn_app_info">Open App info</string>
+    <string name="help_text">If \"Pebble Mouse\" is greyed out or blocked in the accessibility settings: open App info, tap the three dots at the top right, choose \"Allow restricted settings\" and try again.</string>
+
+    <string name="section_pin">PIN to enter in the Pebble app</string>
+    <string name="btn_new_pin">Generate new PIN</string>
+
+    <string name="section_mode">Where commands come from</string>
+    <string name="mode_local">Only from here</string>
+    <string name="mode_remote">Also over Wi-Fi</string>
+    <string name="mode_local_hint">The watch controls this device through the phone it is paired with. Choose \"Also over Wi-Fi\" to control this device from another phone on the same Wi-Fi network.</string>
+    <string name="mode_remote_hint">On the phone paired with the watch, open the Pebble app settings, choose \"Over Wi-Fi\" and enter this address:</string>
+
+    <string name="section_cursor">Cursor</string>
+    <string name="label_speed">Speed</string>
+    <string name="speed_slow">Precise</string>
+    <string name="speed_fast">Fast</string>
+    <string name="switch_accel">Acceleration</string>
+    <string name="accel_hint">Fast finger movements move the cursor further, slow ones stay precise.</string>
+    <string name="switch_external">External screen (DeX)</string>
+    <string name="external_hint">With a monitor connected, the cursor appears there instead of on the device screen.</string>
+
+    <string name="section_advanced">Advanced and help</string>
+    <string name="label_port">Port</string>
+    <string name="btn_apply_port">Apply</string>
+
+    <string name="port_invalid">Invalid port (1024–65535)</string>
+    <string name="port_set">Port set to %1$d</string>
+    <string name="screen_this">this screen</string>
+    <string name="screen_external">external screen (%1$s)</string>
+    <string name="external_display">external</string>
+    <string name="st_off_title">Service off</string>
+    <string name="st_off_detail">Turn on Pebble Mouse in the accessibility settings: Accessibility → Installed apps → Pebble Mouse.</string>
+    <string name="st_error_title">Server problem</string>
+    <string name="st_starting_title">Starting…</string>
+    <string name="st_starting_detail">The server is starting to listen on port %1$d.</string>
+    <string name="st_connected_title">Watch connected</string>
+    <string name="st_cursor_on">Cursor on %1$s</string>
+    <string name="st_from">from %1$s</string>
+    <string name="st_ready_title">Ready</string>
+    <string name="st_ready_detail">Waiting for the watch: open Pebble Mouse on the Pebble. Cursor on %1$s.</string>
+    <string name="no_network">No active Wi-Fi network or hotspot</string>
+    <string name="battery_ok">✓  Battery unrestricted</string>
+    <string name="battery_exclude">Exclude from battery optimization  ›</string>
+    <string name="btn_donate">♥  Support the project (Ko-fi)  ›</string>
+    <string name="btn_source">Guide and source code (GitHub)</string>
+</resources>

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pebble Mouse</string>
+    <string name="service_label">Pebble Mouse</string>
+    <string name="service_description">Mostra un cursore sullo schermo e simula tocchi, pressioni lunghe, scroll e \"indietro\" su comando del Pebble (o del client di test). Scrive il testo dettato sull\'orologio nel campo di testo attivo: per questo può leggere il campo che ha il focus. Non salva né invia il contenuto dello schermo.</string>
+
+    <string name="btn_accessibility">Apri impostazioni accessibilità</string>
+    <string name="btn_app_info">Apri Info app</string>
+    <string name="help_text">Se \"Pebble Mouse\" nelle impostazioni di accessibilità è grigio o bloccato: apri Info app, tocca i tre puntini in alto a destra, scegli \"Consenti impostazioni con restrizioni\" e riprova.</string>
+
+    <string name="section_pin">PIN da inserire nell\'app Pebble</string>
+    <string name="btn_new_pin">Genera nuovo PIN</string>
+
+    <string name="section_mode">Da dove arrivano i comandi</string>
+    <string name="mode_local">Solo da qui</string>
+    <string name="mode_remote">Anche via Wi-Fi</string>
+    <string name="mode_local_hint">L\'orologio comanda questo dispositivo dal telefono a cui è abbinato. Scegli \"Anche via Wi-Fi\" se vuoi comandare questo dispositivo da un altro telefono sulla stessa rete Wi-Fi.</string>
+    <string name="mode_remote_hint">Sul telefono abbinato all\'orologio, nelle impostazioni dell\'app Pebble scegli \"Via Wi-Fi\" e inserisci questo indirizzo:</string>
+
+    <string name="section_cursor">Cursore</string>
+    <string name="label_speed">Velocità</string>
+    <string name="speed_slow">Preciso</string>
+    <string name="speed_fast">Veloce</string>
+    <string name="switch_accel">Accelerazione</string>
+    <string name="accel_hint">Movimenti veloci del dito spostano il cursore più lontano, quelli lenti restano precisi.</string>
+    <string name="switch_external">Schermo esterno (DeX)</string>
+    <string name="external_hint">Con un monitor collegato il cursore compare lì invece che sullo schermo del dispositivo.</string>
+
+    <string name="section_advanced">Avanzate e aiuto</string>
+    <string name="label_port">Porta</string>
+    <string name="btn_apply_port">Applica</string>
+
+    <string name="port_invalid">Porta non valida (1024–65535)</string>
+    <string name="port_set">Porta impostata a %1$d</string>
+    <string name="screen_this">questo schermo</string>
+    <string name="screen_external">schermo esterno (%1$s)</string>
+    <string name="external_display">esterno</string>
+    <string name="st_off_title">Servizio spento</string>
+    <string name="st_off_detail">Attiva Pebble Mouse nelle impostazioni di accessibilità: Accessibilità → App installate → Pebble Mouse.</string>
+    <string name="st_error_title">Problema col server</string>
+    <string name="st_starting_title">Avvio in corso…</string>
+    <string name="st_starting_detail">Il server si sta mettendo in ascolto sulla porta %1$d.</string>
+    <string name="st_connected_title">Orologio collegato</string>
+    <string name="st_cursor_on">Cursore su %1$s</string>
+    <string name="st_from">da %1$s</string>
+    <string name="st_ready_title">Pronto</string>
+    <string name="st_ready_detail">In attesa dell\'orologio: apri Pebble Mouse sul Pebble. Cursore su %1$s.</string>
+    <string name="no_network">Nessuna rete Wi-Fi o hotspot attiva</string>
+    <string name="battery_ok">✓  Batteria senza limiti</string>
+    <string name="battery_exclude">Escludi dall\'ottimizzazione batteria  ›</string>
+    <string name="btn_donate">♥  Sostieni il progetto (Ko-fi)  ›</string>
+    <string name="btn_source">Guida e codice sorgente (GitHub)</string>
+</resources>

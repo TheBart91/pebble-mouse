@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="light_bars">true</bool>
+    <!-- Sul tablet la pagina resta stretta come su un telefono, centrata. -->
+    <bool name="wide">false</bool>
+</resources>

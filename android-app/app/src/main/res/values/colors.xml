@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_bg">#FF5722</color>
+    <color name="bg">#F4F4F2</color>
+    <color name="card">#FFFFFF</color>
+    <color name="field">#EEEEEC</color>
+    <color name="divider">#E4E4E2</color>
+    <color name="text">#1A1A1A</color>
+    <color name="text2">#6B6B6B</color>
+    <color name="accent">#FF5A1A</color>
+    <color name="accent_text">#D9480F</color>
+    <color name="ok_bg">#E3F4E9</color>
+    <color name="ok_fg">#1D6B3E</color>
+    <color name="ok_icon">#1E9E55</color>
+    <color name="bad_bg">#FCEBEB</color>
+    <color name="bad_fg">#9A2828</color>
+    <color name="bad_icon">#E0302B</color>
+    <color name="warn_bg">#FFF3D9</color>
+    <color name="warn_fg">#7A5000</color>
+    <color name="warn_icon">#D98C00</color>
+</resources>

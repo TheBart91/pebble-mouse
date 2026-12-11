@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pebble Mouse – client di test</title>
+<style>
+  :root { color-scheme: light dark; --accent: #ff5722; }
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 0 auto; padding: 16px; max-width: 900px; }
+  h1 { font-size: 1.4em; margin: 0 0 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 10px 0; }
+  input[type=text], input:not([type]) { font: inherit; padding: 4px 6px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #8884; background: #8881; cursor: pointer; }
+  button:active { background: #8883; }
+  #connect { background: var(--accent); color: #fff; border: none; }
+  #state.ok { color: #2e7d32; font-weight: 600; }
+  #state.err { color: #c62828; font-weight: 600; }
+  #pad { height: 45vh; min-height: 220px; border: 2px dashed #8886; border-radius: 16px;
+         display: flex; align-items: center; justify-content: center; text-align: center;
+         touch-action: none; user-select: none; color: #888; padding: 12px; }
+  #pad.active { border-color: var(--accent); }
+  #pad.drag { background: #ff98001a; }
+  #log { font: 12px/1.3 ui-monospace, monospace; max-height: 160px; overflow: auto; opacity: .8; white-space: pre-wrap; }
+  .hint { font-size: .85em; opacity: .7; }
+</style>
+</head>
+<body>
+<h1>Pebble Mouse – client di test</h1>
+
+<div class="row">
+  <label>Indirizzo <input id="host" value="127.0.0.1" size="14"></label>
+  <label>Porta <input id="port" value="8765" size="6"></label>
+  <label>PIN <input id="pin" size="8" inputmode="numeric" autocomplete="off"></label>
+  <button id="connect">Connetti</button>
+  <span id="state">Non connesso</span>
+</div>
+<p class="hint">Con il dispositivo collegato via USB esegui prima <code>adb forward tcp:8765 tcp:8765</code> e lascia l'indirizzo 127.0.0.1:
+così funziona anche in modalità Locale. Il PIN è quello mostrato nell'app Pebble Mouse.</p>
+
+<div class="row">
+  <label>Velocità <input id="scale" type="range" min="0.1" max="2" step="0.1" value="0.5"> <span id="scaleVal"></span></label>
+  <label><input type="checkbox" id="dragMode"> Modalità trascina (tieni premuto = down/up)</label>
+</div>
+
+<div id="pad">Trascina qui dentro per muovere il cursore<br>
+  clic = tap · tieni premuto fermo = pressione lunga · rotellina = scroll</div>
+
+<div class="row">
+  <button data-cmd='{"t":"tap"}'>Tap</button>
+  <button data-cmd='{"t":"long"}'>Pressione lunga</button>
+  <button data-cmd='{"t":"scroll","dir":"up"}'>Scroll ↑</button>
+  <button data-cmd='{"t":"scroll","dir":"down"}'>Scroll ↓</button>
+  <button data-cmd='{"t":"scroll","dir":"left"}'>Scroll ←</button>
+  <button data-cmd='{"t":"scroll","dir":"right"}'>Scroll →</button>
+  <button data-cmd='{"t":"back"}'>Indietro</button>
+  <button data-cmd='{"t":"home"}'>Home</button>
+  <button data-cmd='{"t":"recents"}'>App recenti</button>
+</div>
+
+<pre id="log"></pre>
+
+<script>
+const $ = id => document.getElementById(id);
+const CLOSE_REASONS = {
+  4001: 'PIN errato', 4003: 'connessioni dalla rete disattivate (modalità Locale)',
+  4008: 'nessun PIN ricevuto in tempo', 4029: 'troppi tentativi, riprova tra un minuto',
+};
+let ws = null, accX = 0, accY = 0, pingTimer = null, pingSent = 0;
+
+// Ricorda i valori inseriti.
+for (const id of ['host', 'port', 'pin', 'scale']) {
+  const v = localStorage.getItem('pm_' + id);
+  if (v !== null) $(id).value = v;
+  $(id).addEventListener('change', () => localStorage.setItem('pm_' + id, $(id).value));
+}
+const showScale = () => $('scaleVal').textContent = '×' + $('scale').value;
+$('scale').addEventListener('input', showScale); showScale();
+
+function log(s) {
+  $('log').textContent = new Date().toLocaleTimeString() + '  ' + s + '\n' + $('log').textContent.slice(0, 4000);
+}
+function setState(text, cls = '') { $('state').textContent = text; $('state').className = cls; }
+
+function send(obj) {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !ws.authed) return;
+  ws.send(JSON.stringify(obj));
+  if (obj.t !== 'move' && obj.t !== 'ping') log('→ ' + JSON.stringify(obj));
+}
+
+function connect() {
+  if (ws) { ws.close(1000); return; }
+  const url = `ws://${$('host').value.trim()}:${$('port').value.trim()}`;
+  let sock;
+  try { sock = new WebSocket(url); } catch (e) { setState('Indirizzo non valido', 'err'); return; }
+  ws = sock;
+  setState('Connessione a ' + url + '…');
+  $('connect').textContent = 'Disconnetti';
+
+  sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', pin: $('pin').value.trim() }));
+  sock.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.t === 'ok') {
+      sock.authed = true;
+      setState('Connesso ✓', 'ok');
+      log('PIN accettato');
+      pingTimer = setInterval(() => { pingSent = performance.now(); send({ t: 'ping' }); }, 3000);
+    } else if (m.t === 'pong') {
+      setState('Connesso ✓ (' + Math.round(performance.now() - pingSent) + ' ms)', 'ok');
+    }
+  };
+  sock.onclose = ev => {
+    clearInterval(pingTimer);
+    if (ws === sock) ws = null;
+    $('connect').textContent = 'Connetti';
+    const reason = CLOSE_REASONS[ev.code];
+    if (reason) { setState('Rifiutato: ' + reason, 'err'); log('Chiuso: ' + reason); }
+    else if (ev.code === 1000 || ev.code === 1005) setState('Disconnesso');
+    else setState('Disconnesso (codice ' + ev.code + ')', 'err');
+  };
+  sock.onerror = () => log('Errore di connessione: il servizio è attivo? Hai fatto adb forward?');
+}
+$('connect').addEventListener('click', connect);
+
+// Movimenti: accumula e invia ogni 40 ms, come farà il Pebble.
+function flush() {
+  const dx = Math.trunc(accX), dy = Math.trunc(accY);
+  if (dx || dy) { send({ t: 'move', dx, dy }); accX -= dx; accY -= dy; }
+}
+setInterval(flush, 40);
+
+const pad = $('pad');
+let down = null;
+pad.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  pad.setPointerCapture(e.pointerId);
+  pad.classList.add('active');
+  down = { lx: e.clientX, ly: e.clientY, t: performance.now(), moved: 0, longDone: false, drag: false };
+  if ($('dragMode').checked) {
+    down.drag = true; pad.classList.add('drag'); send({ t: 'down' });
+  } else {
+    down.longTimer = setTimeout(() => {
+      if (down && down.moved < 6) { down.longDone = true; send({ t: 'long' }); }
+    }, 600);
+  }
+});
+pad.addEventListener('pointermove', e => {
+  if (!down) return;
+  const dx = e.clientX - down.lx, dy = e.clientY - down.ly;
+  down.lx = e.clientX; down.ly = e.clientY;
+  down.moved += Math.abs(dx) + Math.abs(dy);
+  const k = parseFloat($('scale').value);
+  accX += dx * k; accY += dy * k;
+});
+function endPointer(cancelled) {
+  if (!down) return;
+  clearTimeout(down.longTimer);
+  if (down.drag) { flush(); send({ t: 'up' }); }
+  else if (!cancelled && !down.longDone && down.moved < 6 && performance.now() - down.t < 400) send({ t: 'tap' });
+  down = null;
+  pad.classList.remove('active', 'drag');
+}
+pad.addEventListener('pointerup', () => endPointer(false));
+pad.addEventListener('pointercancel', () => endPointer(true));
+pad.addEventListener('contextmenu', e => e.preventDefault());
+
+let lastWheel = 0;
+pad.addEventListener('wheel', e => {
+  e.preventDefault();
+  const now = performance.now();
+  if (now - lastWheel < 200) return;
+  lastWheel = now;
+  const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+  send({ t: 'scroll', dir: horiz ? (e.deltaX > 0 ? 'right' : 'left') : (e.deltaY > 0 ? 'down' : 'up') });
+}, { passive: false });
+
+document.querySelectorAll('button[data-cmd]').forEach(b =>
+  b.addEventListener('click', () => send(JSON.parse(b.dataset.cmd))));
+</script>
+</body>
+</html>

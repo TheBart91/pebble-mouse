@@ -1,0 +1,31 @@
+{
+  "name": "pebble-mouse",
+  "author": "TheBart91",
+  "version": "1.0.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Pebble Mouse",
+    "uuid": "4d42e3d9-f6ff-4e18-ae17-26e6776a4a02",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": ["emery"],
+    "watchapp": {
+      "watchface": false
+    },
+    "capabilities": ["configurable"],
+    "messageKeys": ["cmd", "dir", "dx", "dy", "status", "text", "target", "theme", "fast", "conn", "lang"],
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true,
+          "targetPlatforms": null
+        }
+      ]
+    }
+  }
+}

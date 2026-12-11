@@ -1,0 +1,470 @@
+// Pebble Mouse - parte JS che gira dentro l'app Pebble sul telefono.
+// Si collega all'app "Pebble Mouse" di questo telefono (WebSocket 127.0.0.1), che riceve
+// i comandi direttamente dall'orologio e li manda al cursore del telefono o, via Wi-Fi, a un altro dispositivo.
+// Protocollo: vedi PROTOCOL.md nella radice del progetto.
+//
+// Impostazioni: app Pebble sul telefono -> Pebble Mouse -> ingranaggio.
+// Si salvano nel localStorage di questa app.
+
+var STORAGE_KEY = 'pebble-mouse-settings';
+
+var DEFAULTS = {
+  mode: 'local',        // 'local' = cursore sul telefono, 'remote' = su un altro dispositivo via Wi-Fi
+  localPort: 8765,
+  localPin: '',
+  remoteHost: '',
+  remotePort: 8765,
+  remotePin: '',
+  theme: 'light',       // tema dell'orologio: 'light' o 'dark'
+  fast: 'on',           // Bluetooth veloce sull'orologio: 'on' (risposta rapida) o 'off' (risparmio)
+  lang: 'auto'          // lingua: 'auto' (quella del telefono), 'en' o 'it'
+};
+
+// ------------------------------------------------------------------ lingue
+// Inglese di base, italiano se il telefono è in italiano (o se scelto nelle impostazioni).
+// I testi di stato sull'orologio arrivano da qui: l'app Android manda solo dei codici.
+
+var TEXTS = {
+  en: {
+    'no-phone-pin': 'Phone PIN missing',
+    'no-wifi-ip': 'Wi-Fi IP missing',
+    'no-wifi-pin': 'Wi-Fi PIN missing',
+    'phone-wait': 'Connecting to phone...',
+    'phone-ok': 'Connected: phone',
+    'phone-down': 'Not connected: phone',
+    'wifi-wait': 'Connecting over Wi-Fi...',
+    'wifi-ok': 'Connected: Wi-Fi',
+    'wifi-down': 'Not connected: Wi-Fi',
+    'wifi-pin': 'Wrong Wi-Fi PIN',
+    'wifi-off': 'Wi-Fi off on the other device',
+    'wifi-locked': 'Too many attempts',
+    'pin': 'Wrong PIN',
+    'pin-missing': 'PIN not sent',
+    'locked': 'Too many attempts',
+    'error': 'Error: ',
+    // pagina delle impostazioni
+    'p.where': 'Where should the cursor appear?',
+    'p.local': 'On this phone',
+    'p.local.sub': 'Local',
+    'p.remote': 'Over Wi-Fi',
+    'p.remote.sub': 'another device',
+    'p.phone': 'This phone',
+    'p.phone.pin': 'PIN (shown by the Pebble Mouse app on this phone)',
+    'p.phone.hint': 'Always needed: even &laquo;Over Wi-Fi&raquo;, commands go through the Pebble Mouse app on this phone.',
+    'p.port': 'Port',
+    'p.dev': 'Device over Wi-Fi',
+    'p.dev.ip': 'IP address of the device',
+    'p.dev.ip.ph': 'e.g. 192.168.1.20',
+    'p.dev.hint': 'You find it in the Pebble Mouse app on the device to control, where &laquo;Also over Wi-Fi&raquo; must be selected. It must be on the same Wi-Fi network (or hotspot) as this phone.',
+    'p.dev.pin': 'PIN (shown by the Pebble Mouse app on the device)',
+    'p.watch': 'Watch',
+    'p.light': 'Light theme',
+    'p.dark': 'Dark theme',
+    'p.fast': 'Fast response',
+    'p.fast.sub': 'the cursor starts at once',
+    'p.save': 'Battery saver',
+    'p.save.sub': 'starts a bit slowly',
+    'p.fast.hint': 'With &laquo;Fast response&raquo; Bluetooth stays fast while Pebble Mouse is open: it uses a little more watch battery, only while the app is open.',
+    'p.lang': 'Language',
+    'p.lang.auto': 'Automatic',
+    'p.cancel': 'Cancel',
+    'p.ok': 'Save',
+    'e.ip': 'Enter the IP address of the device.',
+    'e.pin': 'The phone PIN must have 6 digits.',
+    'e.rpin': 'The device PIN must have 6 digits.'
+  },
+  it: {
+    'no-phone-pin': 'Manca PIN del telefono',
+    'no-wifi-ip': 'Manca IP Wi-Fi',
+    'no-wifi-pin': 'Manca PIN Wi-Fi',
+    'phone-wait': 'Connessione telefono...',
+    'phone-ok': 'Connesso: telefono',
+    'phone-down': 'Non connesso: telefono',
+    'wifi-wait': 'Connessione Wi-Fi...',
+    'wifi-ok': 'Connesso: Wi-Fi',
+    'wifi-down': 'Non connesso: Wi-Fi',
+    'wifi-pin': 'PIN Wi-Fi errato',
+    'wifi-off': "Wi-Fi spento sull'altro",
+    'wifi-locked': 'Troppi tentativi',
+    'pin': 'PIN errato',
+    'pin-missing': 'PIN non inviato',
+    'locked': 'Troppi tentativi',
+    'error': 'Errore: ',
+    'p.where': 'Dove deve comparire il cursore?',
+    'p.local': 'Su questo telefono',
+    'p.local.sub': 'Locale',
+    'p.remote': 'Via Wi-Fi',
+    'p.remote.sub': 'altro dispositivo',
+    'p.phone': 'Questo telefono',
+    'p.phone.pin': "PIN (lo mostra l'app Pebble Mouse sul telefono)",
+    'p.phone.hint': "Serve sempre: anche &laquo;Via Wi-Fi&raquo; i comandi passano dall'app Pebble Mouse di questo telefono.",
+    'p.port': 'Porta',
+    'p.dev': 'Dispositivo via Wi-Fi',
+    'p.dev.ip': 'Indirizzo IP del dispositivo',
+    'p.dev.ip.ph': 'es. 192.168.1.20',
+    'p.dev.hint': "Lo trovi nell'app Pebble Mouse sul dispositivo da comandare, dove va scelto &laquo;Anche via Wi-Fi&raquo;. Deve stare sulla stessa rete Wi-Fi (o sull'hotspot) di questo telefono.",
+    'p.dev.pin': "PIN (lo mostra l'app Pebble Mouse sul dispositivo)",
+    'p.watch': 'Orologio',
+    'p.light': 'Tema chiaro',
+    'p.dark': 'Tema scuro',
+    'p.fast': 'Risposta rapida',
+    'p.fast.sub': 'il cursore parte subito',
+    'p.save': 'Risparmio batteria',
+    'p.save.sub': "parte un po' piano",
+    'p.fast.hint': "Con &laquo;Risposta rapida&raquo; il Bluetooth resta sempre veloce mentre Pebble Mouse è aperta: consuma un po' più batteria dell'orologio, solo finché l'app è aperta.",
+    'p.lang': 'Lingua / Language',
+    'p.lang.auto': 'Automatica',
+    'p.cancel': 'Annulla',
+    'p.ok': 'Salva',
+    'e.ip': "Scrivi l'indirizzo IP del dispositivo.",
+    'e.pin': 'Il PIN del telefono deve avere 6 cifre.',
+    'e.rpin': 'Il PIN del dispositivo deve avere 6 cifre.'
+  }
+};
+
+/** Lingua del telefono ('it' o 'en'), se si riesce a leggerla. */
+function phoneLang() {
+  var l = '';
+  try { l = String(navigator.language || navigator.userLanguage || ''); } catch (e) {}
+  return /^it/i.test(l) ? 'it' : 'en';
+}
+
+function lang() {
+  return settings.lang === 'it' || settings.lang === 'en' ? settings.lang : phoneLang();
+}
+
+function tr(k) {
+  var l = TEXTS[lang()];
+  return l[k] !== undefined ? l[k] : (TEXTS.en[k] !== undefined ? TEXTS.en[k] : k);
+}
+
+var settings = loadSettings();
+
+var ws = null;
+var authed = false;
+var retryDelay = 1000;
+var retryTimer = null;
+var lastStatus = '';
+
+function log(s) {
+  console.log('[pebble-mouse] ' + s);
+}
+
+// ------------------------------------------------------------------ impostazioni
+
+function loadSettings() {
+  var s = {};
+  try { s = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch (e) { s = {}; }
+  var out = {};
+  for (var k in DEFAULTS) out[k] = (s[k] !== undefined && s[k] !== null) ? s[k] : DEFAULTS[k];
+  return out;
+}
+
+function saveSettings() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+}
+
+function cleanPort(v, fallback) {
+  var p = parseInt(v, 10);
+  return (p >= 1 && p <= 65535) ? p : fallback;
+}
+
+function cleanPin(v) {
+  return String(v || '').replace(/\D/g, '').slice(0, 6);
+}
+
+/** Dove collegarsi con le impostazioni attuali, o null se manca qualcosa. */
+// Il JS si collega sempre all'app Pebble Mouse di questo telefono, che riceve i comandi
+// direttamente dall'orologio (PebbleKit Android 2) e li manda al cursore del telefono o,
+// via Wi-Fi (UDP), all'altro dispositivo. Il JS le dice solo dove mandarli ("route")
+// e mostra lo stato sull'orologio.
+function target() {
+  if (!settings.localPin) return { error: 'no-phone-pin' };
+  var t = { host: '127.0.0.1', port: settings.localPort, pin: settings.localPin, name: 'telefono' };
+  if (settings.mode === 'remote') {
+    if (!settings.remoteHost) return { error: 'no-wifi-ip' };
+    if (!settings.remotePin) return { error: 'no-wifi-pin' };
+    t.name = 'Wi-Fi';
+    t.route = { t: 'route', mode: 'remote', host: settings.remoteHost, port: settings.remotePort, pin: settings.remotePin };
+  } else {
+    t.route = { t: 'route', mode: 'local' };
+  }
+  return t;
+}
+
+var relay = false;   // true = l'app Android riceve i comandi dall'orologio: il JS non li inoltra
+
+// Pagina di configurazione: HTML autonomo aperto come indirizzo data:, così
+// funziona anche senza Internet. Al salvataggio torna all'app Pebble con
+// pebblejs://close#<impostazioni in JSON>.
+function configPage() {
+  var json = JSON.stringify(settings).replace(/</g, '\\x3c');
+  var msgs = JSON.stringify({ ip: tr('e.ip'), pin: tr('e.pin'), rpin: tr('e.rpin') }).replace(/</g, '\\x3c');
+  var T = tr;
+  return '<!DOCTYPE html><html lang="' + lang() + '"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Pebble Mouse</title><style>' +
+    'body{font-family:sans-serif;margin:0;padding:16px;background:#f4f4f4;color:#222}' +
+    'h1{font-size:22px;margin:0 0 4px}p.sub{margin:0 0 16px;color:#666;font-size:14px}' +
+    '.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.1)}' +
+    '.card h2{font-size:16px;margin:0 0 10px;color:#e05000}' +
+    'label{display:block;font-size:14px;margin:10px 0 4px;color:#444}' +
+    'input[type=text],input[type=number]{width:100%;box-sizing:border-box;font-size:18px;padding:10px;border:1px solid #ccc;border-radius:8px}' +
+    '.modes{display:flex;gap:8px}.modes label{flex:1;margin:0;text-align:center;padding:12px 4px;border:2px solid #ccc;border-radius:10px;font-size:15px;color:#222}' +
+    '.modes input{display:none}.modes label.on{border-color:#ff5500;background:#fff1e8;font-weight:bold}' +
+    '.hint{font-size:13px;color:#777;margin-top:6px}.err{color:#c00;font-size:14px;min-height:18px;margin:6px 0}' +
+    '.btns{display:flex;gap:10px}button{flex:1;font-size:17px;padding:14px;border:0;border-radius:10px}' +
+    '#save{background:#ff5500;color:#fff;font-weight:bold}#cancel{background:#ddd}' +
+    '.hidden{display:none}' +
+    '</style></head><body>' +
+    '<h1>Pebble Mouse</h1><p class="sub">' + T('p.where') + '</p>' +
+    '<div class="card"><div class="modes" data-name="mode">' +
+    '<label><input type="radio" name="mode" value="local">' + T('p.local') + '<br><small>' + T('p.local.sub') + '</small></label>' +
+    '<label><input type="radio" name="mode" value="remote">' + T('p.remote') + '<br><small>' + T('p.remote.sub') + '</small></label>' +
+    '</div></div>' +
+    '<div class="card" id="c-local"><h2>' + T('p.phone') + '</h2>' +
+    '<label for="localPin">' + T('p.phone.pin') + '</label>' +
+    '<input type="text" id="localPin" inputmode="numeric" maxlength="6" autocomplete="off">' +
+    '<div class="hint">' + T('p.phone.hint') + '</div>' +
+    '<label for="localPort">' + T('p.port') + '</label><input type="number" id="localPort" min="1" max="65535">' +
+    '</div>' +
+    '<div class="card" id="c-remote"><h2>' + T('p.dev') + '</h2>' +
+    '<label for="remoteHost">' + T('p.dev.ip') + '</label>' +
+    '<input type="text" id="remoteHost" inputmode="decimal" autocomplete="off" placeholder="' + T('p.dev.ip.ph') + '">' +
+    '<div class="hint">' + T('p.dev.hint') + '</div>' +
+    '<label for="remotePin">' + T('p.dev.pin') + '</label>' +
+    '<input type="text" id="remotePin" inputmode="numeric" maxlength="6" autocomplete="off">' +
+    '<label for="remotePort">' + T('p.port') + '</label><input type="number" id="remotePort" min="1" max="65535">' +
+    '</div>' +
+    '<div class="card"><h2>' + T('p.watch') + '</h2><div class="modes">' +
+    '<label><input type="radio" name="theme" value="light">' + T('p.light') + '</label>' +
+    '<label><input type="radio" name="theme" value="dark">' + T('p.dark') + '</label>' +
+    '</div>' +
+    '<div class="modes" style="margin-top:10px">' +
+    '<label><input type="radio" name="fast" value="on">' + T('p.fast') + '<br><small>' + T('p.fast.sub') + '</small></label>' +
+    '<label><input type="radio" name="fast" value="off">' + T('p.save') + '<br><small>' + T('p.save.sub') + '</small></label>' +
+    '</div>' +
+    '<div class="hint">' + T('p.fast.hint') + '</div>' +
+    '</div>' +
+    '<div class="card"><h2>' + T('p.lang') + '</h2><div class="modes">' +
+    '<label><input type="radio" name="lang" value="auto">' + T('p.lang.auto') + '</label>' +
+    '<label><input type="radio" name="lang" value="en">English</label>' +
+    '<label><input type="radio" name="lang" value="it">Italiano</label>' +
+    '</div></div>' +
+    '<div class="err" id="err"></div>' +
+    '<div class="btns"><button id="cancel">' + T('p.cancel') + '</button><button id="save">' + T('p.ok') + '</button></div>' +
+    '<script>' +
+    'var s=' + json + ',M=' + msgs + ';' +
+    'function $(i){return document.getElementById(i)}' +
+    'var fields=["localPin","localPort","remoteHost","remotePin","remotePort"];' +
+    'fields.forEach(function(f){$(f).value=s[f]});' +
+    // Gruppi di scelte: evidenzia quella attiva; per "mode" mostra o nasconde la scheda Wi-Fi.
+    'function val(n){var r=document.querySelector("input[name="+n+"]:checked");return r?r.value:""}' +
+    'function paint(n){Array.prototype.forEach.call(document.querySelectorAll("input[name="+n+"]"),function(r){r.parentNode.className=r.checked?"on":""});' +
+    'if(n=="mode")$("c-remote").className="card"+(val("mode")=="remote"?"":" hidden")}' +
+    'var start={mode:s.mode=="remote"?"remote":"local",theme:s.theme=="dark"?"dark":"light",fast:s.fast=="off"?"off":"on",lang:s.lang=="en"||s.lang=="it"?s.lang:"auto"};' +
+    '["mode","theme","fast","lang"].forEach(function(n){' +
+    'document.querySelector("input[name="+n+"][value="+start[n]+"]").checked=true;' +
+    'Array.prototype.forEach.call(document.querySelectorAll("input[name="+n+"]"),function(r){r.onchange=function(){paint(n)}});paint(n)});' +
+    'function done(d){location.href="pebblejs://close#"+(d?encodeURIComponent(JSON.stringify(d)):"")}' +
+    '$("cancel").onclick=function(){done(null)};' +
+    '$("save").onclick=function(){var d={mode:val("mode"),theme:val("theme"),fast:val("fast"),lang:val("lang")};fields.forEach(function(f){d[f]=$(f).value.trim()});' +
+    'if(d.mode=="remote"&&!/^[A-Za-z0-9.:\\-]+$/.test(d.remoteHost)){$("err").textContent=M.ip;return}' +
+    'if(!/^\\d{6}$/.test(d.localPin)){$("err").textContent=M.pin;return}' +
+    'if(d.mode=="remote"&&!/^\\d{6}$/.test(d.remotePin)){$("err").textContent=M.rpin;return}' +
+    'done(d)};' +
+    '</script></body></html>';
+}
+
+Pebble.addEventListener('showConfiguration', function () {
+  Pebble.openURL('data:text/html;charset=utf-8,' + encodeURIComponent(configPage()));
+});
+
+Pebble.addEventListener('webviewclosed', function (e) {
+  if (!e || !e.response) { log('impostazioni: annullato'); return; }
+  var d;
+  try { d = JSON.parse(decodeURIComponent(e.response)); } catch (err) {
+    try { d = JSON.parse(e.response); } catch (err2) { log('impostazioni non valide'); return; }
+  }
+  settings = {
+    mode: d.mode === 'remote' ? 'remote' : 'local',
+    localPort: cleanPort(d.localPort, settings.localPort),
+    localPin: cleanPin(d.localPin),
+    remoteHost: String(d.remoteHost || '').replace(/[^A-Za-z0-9.:\-]/g, ''),
+    remotePort: cleanPort(d.remotePort, settings.remotePort),
+    remotePin: cleanPin(d.remotePin),
+    theme: d.theme === 'dark' ? 'dark' : 'light',
+    fast: d.fast === 'off' ? 'off' : 'on',
+    lang: d.lang === 'it' || d.lang === 'en' ? d.lang : 'auto'
+  };
+  saveSettings();
+  log('impostazioni salvate: modalita ' + settings.mode + (settings.mode === 'remote' ? ' ' + settings.remoteHost + ':' + settings.remotePort : ''));
+  reconnectNow();
+});
+
+// ------------------------------------------------------------------ connessione
+
+/** [code] = chiave di TEXTS (es. 'wifi-ok'); [extra] = testo aggiunto (messaggio d'errore). */
+function setStatus(code, extra) {
+  var s = (tr(code) + (extra ? String(extra) : '')).slice(0, 40);
+  log(code + ': ' + s);
+  // Insieme al testo vanno: collegato o no (bollino), dispositivo comandato (icona),
+  // tema, Bluetooth veloce e lingua.
+  var conn = code === 'phone-ok' || code === 'wifi-ok' ? 1 : 0;
+  var target = settings.mode === 'remote' ? 1 : 0;
+  var themeDark = settings.theme === 'dark' ? 1 : 0;
+  var fast = settings.fast === 'off' ? 0 : 1;
+  var en = lang() === 'en' ? 1 : 0;
+  var key = s + '|' + conn + '|' + target + '|' + themeDark + '|' + fast + '|' + en;
+  if (key === lastStatus) return;
+  lastStatus = key;
+  statusOut = { status: s, conn: conn, target: target, theme: themeDark, fast: fast, lang: en };
+  flushStatus();
+}
+
+// Un solo messaggio di stato in viaggio alla volta; se l'orologio lo rifiuta
+// (occupato, app appena aperta) si riprova, sempre con l'ultimo stato.
+var statusOut = null, statusBusy = false, statusRetry = null;
+function flushStatus() {
+  if (statusBusy || statusRetry || !statusOut) return;
+  var msg = statusOut;
+  statusOut = null;
+  statusBusy = true;
+  Pebble.sendAppMessage(msg, function () {
+    statusBusy = false;
+    flushStatus();
+  }, function () {
+    statusBusy = false;
+    if (!statusOut) statusOut = msg;   // se nel frattempo ne è arrivato uno nuovo, vale quello
+    statusRetry = setTimeout(function () { statusRetry = null; flushStatus(); }, 500);
+  });
+}
+
+function scheduleReconnect() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(function () {
+    retryTimer = null;
+    connect();
+  }, retryDelay);
+  retryDelay = Math.min(retryDelay * 2, 15000);
+}
+
+/** Chiude la connessione attuale e riparte subito (dopo un cambio di impostazioni). */
+function reconnectNow() {
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  retryDelay = 1000;
+  var old = ws;
+  ws = null;
+  authed = false;
+  relay = false;
+  if (old) {
+    old.onclose = null;
+    try { old.close(); } catch (e) {}
+  }
+  connect();
+}
+
+var CLOSE_REASONS = {
+  4001: 'pin',
+  4003: 'wifi-off',
+  4008: 'pin-missing',
+  4029: 'locked'
+};
+
+function connect() {
+  var t = target();
+  if (t.error) {
+    setStatus(t.error);   // si riprova quando arrivano nuove impostazioni
+    return;
+  }
+  var url = 'ws://' + t.host + ':' + t.port;
+  setStatus(t.name === 'Wi-Fi' ? 'wifi-wait' : 'phone-wait');
+  var sock;
+  try {
+    sock = new WebSocket(url);
+  } catch (e) {
+    setStatus('error', e.message);
+    scheduleReconnect();
+    return;
+  }
+  ws = sock;
+  authed = false;
+
+  sock.onopen = function () {
+    log('aperto ' + url);
+    sock.send(JSON.stringify({ t: 'hello', pin: t.pin }));
+  };
+
+  sock.onmessage = function (ev) {
+    var m;
+    try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (ws !== sock) return;
+    if (m.t === 'ok') {
+      authed = true;
+      retryDelay = 1000;
+      sock.send(JSON.stringify(t.route));
+      if (t.name === 'telefono') setStatus('phone-ok');
+      else setStatus('wifi-wait');
+    } else if (m.t === 'route-ok') {
+      relay = true;
+      log('comandi gestiti dall\'app Android (' + t.route.mode + ')');
+    } else if (m.t === 'status' && typeof m.c === 'string' && TEXTS.en[m.c] !== undefined) {
+      setStatus(m.c);
+    }
+  };
+
+  sock.onclose = function (ev) {
+    if (ws !== sock) return;   // connessione vecchia, già sostituita
+    ws = null;
+    authed = false;
+    relay = false;
+    var reason = CLOSE_REASONS[ev.code];
+    if (reason) {
+      retryDelay = 15000;   // inutile riprovare subito con il PIN sbagliato
+      setStatus(reason);
+    } else {
+      setStatus(t.name === 'Wi-Fi' ? 'wifi-down' : 'phone-down');
+    }
+    scheduleReconnect();
+  };
+
+  sock.onerror = function () {
+    log('errore WebSocket verso ' + url);
+  };
+}
+
+function send(msg) {
+  if (ws && authed) ws.send(JSON.stringify(msg));
+}
+
+Pebble.addEventListener('ready', function () {
+  log('pronto, lingua del telefono: ' + (typeof navigator !== 'undefined' ? navigator.language : '?') + ' -> ' + lang());
+  connect();
+  setInterval(function () { send({ t: 'ping' }); }, 10000);
+});
+
+Pebble.addEventListener('appmessage', function (e) {
+  var p = e.payload;
+  if (!p.cmd) return;
+  if (p.cmd === 'mode') {   // SELECT 3 volte: passa da telefono a Wi-Fi e viceversa
+    settings.mode = settings.mode === 'remote' ? 'local' : 'remote';
+    saveSettings();
+    log('modalita cambiata dall\'orologio: ' + settings.mode);
+    reconnectNow();
+    return;
+  }
+  if (relay) return;   // ci pensa l'app Android
+  var msg = { t: p.cmd };
+  if (p.cmd === 'move') {
+    msg.dx = p.dx || 0;
+    msg.dy = p.dy || 0;
+  } else if (p.cmd === 'scroll') {
+    msg.dir = p.dir || 'down';
+  } else if (p.cmd === 'text') {   // testo dettato sull'orologio (3 tap)
+    msg.s = String(p.text || '').slice(0, 1000);
+    if (!msg.s) return;
+  }
+  if (p.cmd === 'text') log('-> testo dettato (' + msg.s.length + ' caratteri)' + (authed ? '' : ' (non connesso, scartato)'));
+  else if (p.cmd !== 'move') log('-> ' + JSON.stringify(msg) + (authed ? '' : ' (non connesso, scartato)'));
+  send(msg);
+});

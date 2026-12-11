@@ -1,0 +1,20 @@
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# File compilati pronti da installare (si rigenerano)
+dist/
+
+# Pebble SDK
+pebble-app/build/
+
+# Varie
+.DS_Store
+Thumbs.db
+*.log

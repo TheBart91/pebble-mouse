@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo nell'intestazione dell'app: come l'icona, in un riquadro arrotondato. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="@color/ic_launcher_bg"
+        android:pathData="M10.5,0 L37.5,0 A10.5,10.5 0 0,1 48,10.5 L48,37.5 A10.5,10.5 0 0,1 37.5,48 L10.5,48 A10.5,10.5 0 0,1 0,37.5 L0,10.5 A10.5,10.5 0 0,1 10.5,0 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M12.58,11.04 A5.5,5.5 0 0,1 17.04,6.58 M8.15,10.26 A10,10 0 0,1 16.26,2.15" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#212121"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:pathData="M18,12 L18,36 L24,30.5 L28,39.5 L32,37.8 L28,29 L36,29 Z" />
+</vector>
