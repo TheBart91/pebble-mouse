@@ -21,8 +21,20 @@ var DEFAULTS = {
   col_phone: '#FF5500', // sfondo quando il cursore è sul telefono
   col_wifi: '#00AAFF',  // sfondo quando il cursore è sull'altro dispositivo
   col_press: '#FFFF00', // interno del puntatore mentre tocchi
-  col_text: 'auto'      // scritte e icone piccole: 'auto' = nero o bianco secondo lo sfondo
+  col_text: 'auto',     // scritte e icone piccole: 'auto' = nero o bianco secondo lo sfondo
+  vibe: 'on',           // vibrazione al cambio di dispositivo e di tilt
+  // Azioni dei tasti: una lettera per posto (vedi KEY_SLOTS), 'a' + numero dell'azione (vedi ACTIONS)
+  keys: 'ghijbfkedlaamn'
 };
+
+// Posti personalizzabili, nello stesso ordine dell'orologio (K_... in main.c).
+var KEY_SLOTS = ['up', 'down', 'fup', 'fdown', 'sel', 'sel2', 'sel3', 'selhold', 'back', 'back2', 'tap3', 'fback', 'fsel', 'updown'];
+// Azioni, nello stesso ordine dell'orologio (A_... in main.c).
+var ACTIONS = ['none', 'tap', 'long', 'back', 'home', 'recents', 'sup', 'sdown', 'sleft', 'sright', 'tilt', 'mode', 'dict', 'help', 'close'];
+
+function cleanKeys(v) {
+  return new RegExp('^[a-' + String.fromCharCode(96 + ACTIONS.length) + ']{' + KEY_SLOTS.length + '}$').test(String(v)) ? String(v) : DEFAULTS.keys;
+}
 
 // ------------------------------------------------------------------ lingue
 // Inglese di base, italiano se il telefono è in italiano (o se scelto nelle impostazioni).
@@ -67,12 +79,25 @@ var TEXTS = {
     'p.col.wifi': 'Background: Wi-Fi device',
     'p.col.press': 'Pointer while touching',
     'p.col.text': 'Text and icons',
-    'p.col.reset': 'Default colors',
+    'p.def': 'Default',
+    'p.custom': 'Custom',
     'p.fast': 'Fast response',
     'p.fast.sub': 'the cursor starts at once',
     'p.save': 'Battery saver',
     'p.save.sub': 'starts a bit slowly',
     'p.fast.hint': 'With &laquo;Fast response&raquo; Bluetooth stays fast while Pebble Mouse is open: it uses a little more watch battery, only while the app is open.',
+    'p.vibe': 'Vibration',
+    'p.vibe.sub': 'when switching device or tilt',
+    'p.vibe.on': 'On',
+    'p.vibe.off': 'Off',
+    'p.keys': 'Buttons',
+    'p.keys.hint': 'Holding Back always closes the app. If no button opens the help, it is shown only the first time.',
+    'k.up': 'UP', 'k.down': 'DOWN', 'k.fup': 'Finger + UP', 'k.fdown': 'Finger + DOWN',
+    'k.sel': 'Middle', 'k.sel2': 'Middle 2 times', 'k.sel3': 'Middle 3 times', 'k.selhold': 'Hold middle',
+    'k.back': 'Back', 'k.back2': 'Back 2 times', 'k.tap3': '3 taps on the screen', 'k.fback': 'Finger + Back', 'k.fsel': 'Finger + Middle', 'k.updown': 'UP + DOWN together',
+    'a.none': 'Nothing', 'a.tap': 'Click', 'a.long': 'Long press', 'a.back': 'Back', 'a.home': 'Home', 'a.recents': 'Recent apps',
+    'a.sup': 'Scroll up', 'a.sdown': 'Scroll down', 'a.sleft': 'Scroll left', 'a.sright': 'Scroll right',
+    'a.tilt': 'Tilt on/off', 'a.mode': 'Switch device (phone / Wi-Fi)', 'a.dict': 'Dictation', 'a.help': 'Help on the watch', 'a.close': 'Close the app',
     'p.lang': 'Language',
     'p.lang.auto': 'Automatic',
     'p.cancel': 'Cancel',
@@ -118,12 +143,25 @@ var TEXTS = {
     'p.col.wifi': 'Sfondo: dispositivo via Wi-Fi',
     'p.col.press': 'Puntatore mentre tocchi',
     'p.col.text': 'Testi e icone',
-    'p.col.reset': 'Colori predefiniti',
+    'p.def': 'Predefiniti',
+    'p.custom': 'Personalizzati',
     'p.fast': 'Risposta rapida',
     'p.fast.sub': 'il cursore parte subito',
     'p.save': 'Risparmio batteria',
     'p.save.sub': "parte un po' piano",
     'p.fast.hint': "Con &laquo;Risposta rapida&raquo; il Bluetooth resta sempre veloce mentre Pebble Mouse è aperta: consuma un po' più batteria dell'orologio, solo finché l'app è aperta.",
+    'p.vibe': 'Vibrazione',
+    'p.vibe.sub': 'al cambio di dispositivo e di tilt',
+    'p.vibe.on': 'Accesa',
+    'p.vibe.off': 'Spenta',
+    'p.keys': 'Tasti',
+    'p.keys.hint': 'Indietro tenuto chiude sempre l\'app. Se nessun tasto apre l\'aiuto, si vede solo la prima volta.',
+    'k.up': 'SU', 'k.down': 'GI&Ugrave;', 'k.fup': 'Dito + SU', 'k.fdown': 'Dito + GI&Ugrave;',
+    'k.sel': 'Centrale', 'k.sel2': 'Centrale 2 volte', 'k.sel3': 'Centrale 3 volte', 'k.selhold': 'Centrale tenuto',
+    'k.back': 'Indietro', 'k.back2': 'Indietro 2 volte', 'k.tap3': '3 tocchi sullo schermo', 'k.fback': 'Dito + Indietro', 'k.fsel': 'Dito + Centrale', 'k.updown': 'SU + GI&Ugrave; insieme',
+    'a.none': 'Niente', 'a.tap': 'Clic', 'a.long': 'Pressione lunga', 'a.back': 'Indietro', 'a.home': 'Home', 'a.recents': 'App recenti',
+    'a.sup': 'Scorri su', 'a.sdown': 'Scorri gi&ugrave;', 'a.sleft': 'Scorri a sinistra', 'a.sright': 'Scorri a destra',
+    'a.tilt': 'Tilt acceso/spento', 'a.mode': 'Cambia dispositivo (telefono / Wi-Fi)', 'a.dict': 'Dettatura', 'a.help': 'Aiuto sull\'orologio', 'a.close': 'Chiudi l\'app',
     'p.lang': 'Lingua / Language',
     'p.lang.auto': 'Automatica',
     'p.cancel': 'Annulla',
@@ -222,6 +260,12 @@ var relay = false;   // true = l'app Android riceve i comandi dall'orologio: il 
 // funziona anche senza Internet. Al salvataggio torna all'app Pebble con
 // pebblejs://close#<impostazioni in JSON>.
 function configPage() {
+  // Scelta Predefiniti / Personalizzati: con Personalizzati si apre l'elenco sotto.
+  function defCustom(name) {
+    return '<div class="modes">' +
+      '<label><input type="radio" name="' + name + '" value="def">' + T('p.def') + '</label>' +
+      '<label><input type="radio" name="' + name + '" value="custom">' + T('p.custom') + '</label></div>';
+  }
   var json = JSON.stringify(settings).replace(/</g, '\\x3c');
   var msgs = JSON.stringify({ ip: tr('e.ip'), pin: tr('e.pin'), rpin: tr('e.rpin') }).replace(/</g, '\\x3c');
   var T = tr;
@@ -244,7 +288,8 @@ function configPage() {
     '.sw{width:56px;height:34px;border-radius:8px;border:2px solid #222;cursor:pointer}' +
     '.grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:6px 0 10px}' +
     '.grid div{aspect-ratio:1;border-radius:6px;border:1px solid #bbb}.grid div.on{border:3px solid #222}.grid.hidden{display:none}' +
-    '#reset{width:100%;margin-top:8px;font-size:15px;padding:10px;background:#eee}' +
+    '.box{margin-top:6px}' +
+    'select{width:100%;box-sizing:border-box;font-size:16px;padding:8px;border:1px solid #ccc;border-radius:8px;background:#fff}' +
     '</style></head><body>' +
     '<h1>Pebble Mouse</h1><p class="sub">' + T('p.where') + '</p>' +
     '<div class="card"><div class="modes" data-name="mode">' +
@@ -271,14 +316,23 @@ function configPage() {
     '<label><input type="radio" name="fast" value="off">' + T('p.save') + '<br><small>' + T('p.save.sub') + '</small></label>' +
     '</div>' +
     '<div class="hint">' + T('p.fast.hint') + '</div>' +
-    '</div>' +
-    '<div class="card"><h2>' + T('p.colors') + '</h2>' +
+    '<label>' + T('p.vibe') + ' <small>(' + T('p.vibe.sub') + ')</small></label><div class="modes">' +
+    '<label><input type="radio" name="vibe" value="on">' + T('p.vibe.on') + '</label>' +
+    '<label><input type="radio" name="vibe" value="off">' + T('p.vibe.off') + '</label>' +
+    '</div></div>' +
+    '<div class="card"><h2>' + T('p.keys') + '</h2>' + defCustom('keymode') + '<div class="box" id="keybox">' +
+    KEY_SLOTS.map(function (k, i) {
+      return '<label for="key' + i + '">' + T('k.' + k) + '</label><select id="key' + i + '">' +
+        ACTIONS.map(function (a, n) { return '<option value="' + String.fromCharCode(97 + n) + '">' + T('a.' + a) + '</option>'; }).join('') + '</select>';
+    }).join('') +
+    '<div class="hint">' + T('p.keys.hint') + '</div>' +
+    '</div></div>' +
+    '<div class="card"><h2>' + T('p.colors') + '</h2>' + defCustom('colmode') + '<div class="box" id="colbox">' +
     ['phone', 'wifi', 'press', 'text'].map(function (k) {
       return '<div class="crow"><span>' + T('p.col.' + k) + '</span><div class="sw" id="sw-' + k + '"></div></div>' +
         '<div class="grid hidden" id="gr-' + k + '"></div>';
     }).join('') +
-    '<button id="reset">' + T('p.col.reset') + '</button>' +
-    '</div>' +
+    '</div></div>' +
     '<div class="card"><h2>' + T('p.lang') + '</h2><div class="modes">' +
     '<label><input type="radio" name="lang" value="auto">' + T('p.lang.auto') + '</label>' +
     '<label><input type="radio" name="lang" value="en">English</label>' +
@@ -294,9 +348,13 @@ function configPage() {
     // Gruppi di scelte: evidenzia quella attiva; per "mode" mostra o nasconde la scheda Wi-Fi.
     'function val(n){var r=document.querySelector("input[name="+n+"]:checked");return r?r.value:""}' +
     'function paint(n){Array.prototype.forEach.call(document.querySelectorAll("input[name="+n+"]"),function(r){r.parentNode.className=r.checked?"on":""});' +
-    'if(n=="mode")$("c-remote").className="card"+(val("mode")=="remote"?"":" hidden")}' +
-    'var start={mode:s.mode=="remote"?"remote":"local",fast:s.fast=="off"?"off":"on",lang:s.lang=="en"||s.lang=="it"?s.lang:"auto"};' +
-    '["mode","fast","lang"].forEach(function(n){' +
+    'if(n=="mode")$("c-remote").className="card"+(val("mode")=="remote"?"":" hidden");' +
+    'if(n=="keymode")$("keybox").className=val(n)=="custom"?"box":"box hidden";' +
+    'if(n=="colmode")$("colbox").className=val(n)=="custom"?"box":"box hidden"}' +
+    'var start={mode:s.mode=="remote"?"remote":"local",fast:s.fast=="off"?"off":"on",vibe:s.vibe=="off"?"off":"on",lang:s.lang=="en"||s.lang=="it"?s.lang:"auto",' +
+    'keymode:s.keys=="' + DEFAULTS.keys + '"?"def":"custom",' +
+    'colmode:s.col_phone=="' + DEFAULTS.col_phone + '"&&s.col_wifi=="' + DEFAULTS.col_wifi + '"&&s.col_press=="' + DEFAULTS.col_press + '"&&s.col_text=="' + DEFAULTS.col_text + '"?"def":"custom"};' +
+    '["mode","fast","vibe","lang","keymode","colmode"].forEach(function(n){' +
     'document.querySelector("input[name="+n+"][value="+start[n]+"]").checked=true;' +
     'Array.prototype.forEach.call(document.querySelectorAll("input[name="+n+"]"),function(r){r.onchange=function(){paint(n)}});paint(n)});' +
     // Selettori colore: un riquadro col colore scelto; toccandolo si apre la griglia dei 64 colori.
@@ -314,10 +372,14 @@ function configPage() {
     '(k=="text"?["auto"].concat(ALL):ALL).forEach(function(c){var e=document.createElement("div");e.title=c;e.style.background=c=="auto"?HALF:c;' +
     'e.onclick=function(){s["col_"+k]=c;cpaint(k);gr.className="grid hidden"};gr.appendChild(e)});' +
     '$("sw-"+k).onclick=function(){gr.className=gr.className=="grid"?"grid hidden":"grid"};cpaint(k)});' +
-    '$("reset").onclick=function(){["phone","wifi","press","text"].forEach(function(k){s["col_"+k]=DEF[k];cpaint(k)})};' +
+    'var NK=' + KEY_SLOTS.length + ',DK="' + DEFAULTS.keys + '";' +
+    'function kset(v){for(var i=0;i<NK;i++)$("key"+i).value=v.charAt(i)}kset(s.keys);' +
+    'function kget(){var v="";for(var i=0;i<NK;i++)v+=$("key"+i).value;return v}' +
     'function done(d){location.href="pebblejs://close#"+(d?encodeURIComponent(JSON.stringify(d)):"")}' +
     '$("cancel").onclick=function(){done(null)};' +
-    '$("save").onclick=function(){var d={mode:val("mode"),fast:val("fast"),lang:val("lang"),col_phone:s.col_phone,col_wifi:s.col_wifi,col_press:s.col_press,col_text:s.col_text};fields.forEach(function(f){d[f]=$(f).value.trim()});' +
+    '$("save").onclick=function(){var d={mode:val("mode"),fast:val("fast"),vibe:val("vibe"),keys:kget(),lang:val("lang"),col_phone:s.col_phone,col_wifi:s.col_wifi,col_press:s.col_press,col_text:s.col_text};fields.forEach(function(f){d[f]=$(f).value.trim()});' +
+    'if(val("keymode")=="def")d.keys=DK;' +
+    'if(val("colmode")=="def")["phone","wifi","press","text"].forEach(function(k){d["col_"+k]=DEF[k]});' +
     'if(d.mode=="remote"&&!/^[A-Za-z0-9.:\\-]+$/.test(d.remoteHost)){$("err").textContent=M.ip;return}' +
     'if(!/^\\d{6}$/.test(d.localPin)){$("err").textContent=M.pin;return}' +
     'if(d.mode=="remote"&&!/^\\d{6}$/.test(d.remotePin)){$("err").textContent=M.rpin;return}' +
@@ -347,7 +409,9 @@ Pebble.addEventListener('webviewclosed', function (e) {
     col_phone: cleanColor(d.col_phone, DEFAULTS.col_phone),
     col_wifi: cleanColor(d.col_wifi, DEFAULTS.col_wifi),
     col_press: cleanColor(d.col_press, DEFAULTS.col_press),
-    col_text: cleanColor(d.col_text, DEFAULTS.col_text)
+    col_text: cleanColor(d.col_text, DEFAULTS.col_text),
+    vibe: d.vibe === 'off' ? 'off' : 'on',
+    keys: cleanKeys(d.keys)
   };
   saveSettings();
   log('impostazioni salvate: modalita ' + settings.mode + (settings.mode === 'remote' ? ' ' + settings.remoteHost + ':' + settings.remotePort : ''));
@@ -361,7 +425,7 @@ function setStatus(code, extra) {
   var s = (tr(code) + (extra ? String(extra) : '')).slice(0, 40);
   log(code + ': ' + s);
   // Insieme al testo vanno: collegato o no (bollino), dispositivo comandato (icona),
-  // Bluetooth veloce e lingua.
+  // Bluetooth veloce, lingua, colori, vibrazione e azioni dei tasti.
   var conn = code === 'phone-ok' || code === 'wifi-ok' ? 1 : 0;
   var target = settings.mode === 'remote' ? 1 : 0;
   var fast = settings.fast === 'off' ? 0 : 1;
@@ -371,10 +435,12 @@ function setStatus(code, extra) {
   // byte 3 = testi e icone (0 = automatico).
   var colors = pebbleColor(settings.col_phone) | (pebbleColor(settings.col_wifi) << 8) | (pebbleColor(settings.col_press) << 16) |
     (settings.col_text === 'auto' ? 0 : pebbleColor(settings.col_text) << 24);
-  var key = s + '|' + conn + '|' + target + '|' + fast + '|' + en + '|' + colors;
+  var vibe = settings.vibe === 'off' ? 0 : 1;
+  var keys = cleanKeys(settings.keys);
+  var key = s + '|' + conn + '|' + target + '|' + fast + '|' + en + '|' + colors + '|' + vibe + '|' + keys;
   if (key === lastStatus) return;
   lastStatus = key;
-  statusOut = { status: s, conn: conn, target: target, fast: fast, lang: en, theme: colors };
+  statusOut = { status: s, conn: conn, target: target, fast: fast, lang: en, theme: colors, vibe: vibe, keys: keys };
   flushStatus();
 }
 

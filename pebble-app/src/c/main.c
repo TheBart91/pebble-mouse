@@ -1,11 +1,12 @@
 // Pebble Mouse - app per Pebble Time 2 (emery).
 //
+// Comandi di base (tutti i tasti si cambiano dalle impostazioni, tranne BACK tenuto):
 // Touch: trascinamento = muovi cursore, tap = click,
-//        3 tap di fila = dettatura (il testo va nel campo attivo del dispositivo),
 //        tieni fermo ~0,4 s (vibra) e poi solleva = pressione lunga,
 //        tieni fermo ~0,4 s (vibra) e poi trascina = tieni premuto e trascina.
 // Pulsanti: SU/GIU = scroll in alto/in basso (continuo se tenuti premuti);
 //           con un dito appoggiato sul touch = scroll a sinistra/destra,
+//           dito appoggiato + SELECT = dettatura (il testo va nel campo attivo),
 //           SELECT = click, SELECT doppio = app recenti, SELECT lungo = Home,
 //           SELECT 3 volte = accende/spegne l'inclinazione: il cursore si muove
 //           inclinando il polso, come una pallina (fermo mentre tocchi lo schermo),
@@ -64,6 +65,27 @@ static bool s_target_wifi;   // dispositivo comandato: via Wi-Fi (true) o telefo
 static uint32_t s_colors = DEFAULT_COLORS;
 #define PERSIST_FAST 2    // Bluetooth veloce (risposta rapida) o risparmio batteria
 static bool s_fast = true;
+#define PERSIST_VIBE 6    // vibrazione al cambio di dispositivo e di tilt
+static bool s_vibe = true;
+
+// Tasti personalizzabili: per ogni "posto" (tasto o combinazione) un'azione.
+// Dalle impostazioni arriva una stringa con una lettera per posto ('a' + azione).
+// Fisso solo INDIETRO tenuto (esce, lo fa PebbleOS).
+enum { A_NONE, A_TAP, A_LONG, A_BACK, A_HOME, A_RECENTS, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
+       A_TILT, A_MODE, A_DICT, A_HELP, A_CLOSE, A_COUNT };
+enum { K_UP, K_DOWN, K_F_UP, K_F_DOWN, K_SEL, K_SEL2, K_SEL3, K_SEL_HOLD, K_BACK, K_BACK2,
+       K_TAP3, K_F_BACK, K_F_SEL, K_UPDOWN, K_COUNT };
+// Di base: Dito + Centrale = dettatura, 3 tocchi = niente (tre clic), SU+GIU = aiuto.
+#define DEFAULT_KEYS "ghijbfkedlaamn"
+#define PERSIST_KEYS 7
+static char s_keys[K_COUNT + 1] = DEFAULT_KEYS;
+static int key_action(int k) { return s_keys[k] - 'a'; }
+static bool keys_valid(const char *s) {
+  if (strlen(s) != K_COUNT) return false;
+  for (int i = 0; i < K_COUNT; i++) if (s[i] < 'a' || s[i] >= 'a' + A_COUNT) return false;
+  return true;
+}
+static void keys_changed(void);
 
 // Bluetooth veloce: il collegamento con il telefono non rallenta quando
 // l'orologio sta fermo, cosi' il cursore non parte piano. Consuma di piu',
@@ -219,10 +241,10 @@ static void tilt_set(bool on) {
     accel_service_set_sampling_rate(ACCEL_SAMPLING_25HZ);
     static const uint32_t segs[] = { 60, 80, 60 };
     VibePattern pat = { .durations = segs, .num_segments = 3 };
-    vibes_enqueue_custom_pattern(pat);
+    if (s_vibe) vibes_enqueue_custom_pattern(pat);
   } else {
     accel_data_service_unsubscribe();
-    vibes_short_pulse();
+    if (s_vibe) vibes_short_pulse();
   }
   ui_tilt_changed();
 }
@@ -293,6 +315,18 @@ static void inbox_received(DictionaryIterator *it, void *ctx) {
     persist_write_int(PERSIST_COLORS, (int32_t)s_colors);
     redraw();
   }
+  t = dict_find(it, MESSAGE_KEY_vibe);     // 1 = vibra al cambio di dispositivo e di tilt
+  if (t && (t->value->int32 != 0) != s_vibe) {
+    s_vibe = t->value->int32 != 0;
+    persist_write_bool(PERSIST_VIBE, s_vibe);
+  }
+  t = dict_find(it, MESSAGE_KEY_keys);     // azioni dei tasti (vedi s_keys)
+  if (t && t->type == TUPLE_CSTRING && keys_valid(t->value->cstring) &&
+      strcmp(t->value->cstring, s_keys) != 0) {
+    strcpy(s_keys, t->value->cstring);
+    persist_write_string(PERSIST_KEYS, s_keys);
+    keys_changed();
+  }
 }
 
 // ------------------------------------------------------------------ touch
@@ -333,6 +367,45 @@ static void cancel_hold_timer(void) {
 }
 
 static int16_t iabs(int16_t v) { return v < 0 ? -v : v; }
+
+static bool is_scroll(int a) { return a >= A_SUP && a <= A_SRIGHT; }
+
+// Esegue l'azione scelta nelle impostazioni per un tasto o un gesto.
+// [button] = viene da un tasto (il clic fa lampeggiare il puntatore).
+static void do_action(int a, bool button) {
+  static const char *const dirs[] = { "up", "down", "left", "right" };
+  switch (a) {
+    case A_TAP:     if (button) ui_flash(); enqueue("tap", NULL); break;
+    case A_LONG:    enqueue("long", NULL); break;
+    case A_BACK:    enqueue("back", NULL); break;
+    case A_HOME:    enqueue("home", NULL); break;
+    case A_RECENTS: enqueue("recents", NULL); break;
+    case A_SUP: case A_SDOWN: case A_SLEFT: case A_SRIGHT:
+      enqueue("scroll", dirs[a - A_SUP]);
+      break;
+    case A_TILT:    tilt_set(!s_tilt_on); break;
+    case A_MODE:
+      // Cambia dispositivo (telefono / Via Wi-Fi): lo fa la parte JS sul telefono.
+      if (s_vibe) vibes_short_pulse();
+      ui_mode_pressed();
+      enqueue("mode", NULL);
+      break;
+    case A_DICT:    start_dictation(); break;
+    case A_HELP:    if (!help_shown()) help_open(); break;
+    case A_CLOSE:   window_stack_pop_all(true); break;
+    default: break;
+  }
+  pump();
+}
+
+// Un dito appoggiato sul touch (senza trascinare) mentre si preme un tasto:
+// vale la combinazione "Dito + tasto" e il tocco non conta più come tap.
+static bool finger_on(void) { return s_touching && !s_dragging; }
+static void use_finger(void) {
+  s_touch_used = true;
+  cancel_hold_timer();
+  s_hold_ready = false;
+}
 
 static void touch_handler(const TouchEvent *e, void *ctx) {
   switch (e->type) {
@@ -390,13 +463,13 @@ static void touch_handler(const TouchEvent *e, void *ctx) {
         enqueue("long", NULL);
       } else if (!s_moved && now_ms() - s_down_ms < TAP_MAX_MS) {
         // Tap: i primi due partono subito (il primo mette il cursore nel campo),
-        // il terzo di fila non viene mandato e avvia la dettatura.
+        // il terzo di fila non viene mandato e fa l'azione dei "3 tocchi" (di base la dettatura).
         uint64_t t = now_ms();
         s_tap_count = (s_tap_count > 0 && t - s_last_tap_ms < MULTI_TAP_MS) ? s_tap_count + 1 : 1;
         s_last_tap_ms = t;
-        if (s_tap_count >= 3) {
+        if (s_tap_count >= 3 && key_action(K_TAP3) != A_NONE) {
           s_tap_count = 0;
-          start_dictation();
+          do_action(key_action(K_TAP3), false);
         } else {
           enqueue("tap", NULL);
         }
@@ -479,38 +552,30 @@ static void start_dictation(void) {
 #define BACK_DELAY_MS 350
 
 static AppTimer *s_back_timer;
+static int s_back_action;      // azione in attesa del ritardo di INDIETRO
 static bool s_up_held, s_down_held, s_combo;   // SU+GIU insieme = aiuto
 
-// SU/GIU: scroll verticale; con un dito appoggiato sul touch, orizzontale
-// (SU = sinistra, GIU = destra). Il tocco allora non vale più come tap,
-// pressione lunga o movimento.
-static void scroll_btn(bool up) {
-  if (s_touching && !s_dragging) {
-    s_touch_used = true;
-    cancel_hold_timer();
-    s_hold_ready = false;
-    enqueue("scroll", up ? "left" : "right");
-  } else {
-    enqueue("scroll", up ? "up" : "down");
-  }
-  pump();
-}
-
-static void up_click(ClickRecognizerRef r, void *ctx) {
+// SU/GIU (di base scroll verticale); con un dito appoggiato sul touch valgono
+// "Dito + SU/GIU" (di base scroll orizzontale: SU = sinistra, GIU = destra) e il
+// tocco allora non vale più come tap, pressione lunga o movimento.
+// Tenendo premuto il tasto si ripete solo lo scroll.
+static void updown_click(ClickRecognizerRef r, bool up) {
   if (s_combo || help_eats()) return;
-  scroll_btn(true);
+  const bool finger = finger_on();
+  const int a = key_action(finger ? (up ? K_F_UP : K_F_DOWN) : (up ? K_UP : K_DOWN));
+  if (click_recognizer_is_repeating(r) && !is_scroll(a)) return;
+  if (finger) use_finger();
+  do_action(a, true);
 }
-static void down_click(ClickRecognizerRef r, void *ctx) {
-  if (s_combo || help_eats()) return;
-  scroll_btn(false);
-}
+static void up_click(ClickRecognizerRef r, void *ctx) { updown_click(r, true); }
+static void down_click(ClickRecognizerRef r, void *ctx) { updown_click(r, false); }
 
-// SU e GIU premuti insieme aprono (o chiudono) l'aiuto. I clic dei due tasti
+// SU e GIU premuti insieme: di base aprono l'aiuto (se Ã¨ aperto, lo chiudono). I clic dei due tasti
 // vengono ignorati finché non si rilasciano entrambi.
 static void combo_check(void) {
   if (s_up_held && s_down_held && !s_combo) {
     s_combo = true;
-    if (!help_eats()) help_open();
+    if (!help_eats()) do_action(key_action(K_UPDOWN), true);
   }
 }
 static void up_raw_down(ClickRecognizerRef r, void *ctx) { s_up_held = true; combo_check(); }
@@ -524,65 +589,81 @@ static void down_raw_up(ClickRecognizerRef r, void *ctx) {
   if (!s_up_held) s_combo = false;
 }
 
-static void select_click(ClickRecognizerRef r, void *ctx) {
-  if (help_eats()) return;
-  ui_flash();
-  enqueue("tap", NULL);
-  pump();
+// SELECT: singolo, 2 volte, 3 volte, tenuto. Col dito sul touch qualsiasi
+// pressione vale "Dito + Centrale". Il doppio/triplo clic si ascolta solo se
+// gli è stata data un'azione: altrimenti il clic singolo parte senza attesa.
+static bool select_finger(void) {
+  if (!finger_on()) return false;
+  use_finger();
+  do_action(key_action(K_F_SEL), true);
+  return true;
 }
-// SELECT premuto 2 volte = app recenti, 3 volte = accende o spegne l'inclinazione.
-// Col multi-clic l'orologio aspetta di contare i clic, quindi non parte nessun tap per sbaglio.
+static void select_click(ClickRecognizerRef r, void *ctx) {
+  if (help_eats() || select_finger()) return;
+  do_action(key_action(K_SEL), true);
+}
 static void select_multi(ClickRecognizerRef r, void *ctx) {
-  if (help_eats()) return;
-  if (click_number_of_clicks_counted(r) >= 3) {
-    tilt_set(!s_tilt_on);
-  } else {
-    enqueue("recents", NULL);
-  }
-  pump();
+  if (help_eats() || select_finger()) return;
+  do_action(key_action(click_number_of_clicks_counted(r) >= 3 ? K_SEL3 : K_SEL2), true);
 }
 static void select_long(ClickRecognizerRef r, void *ctx) {
-  if (help_eats()) return;
-  enqueue("home", NULL);
-  pump();
+  if (help_eats() || select_finger()) return;
+  do_action(key_action(K_SEL_HOLD), true);
 }
 
 // BACK: tenuto premuto, è PebbleOS stesso a chiudere l'app, ma al rilascio
-// arriva comunque il clic singolo. Per non mandare anche "indietro" il comando
+// arriva comunque il clic singolo. Per non far partire anche l'azione, questa
 // parte con un piccolo ritardo: se nel frattempo l'app si chiude, il timer
 // muore con lei e al telefono non arriva niente.
 static void back_send_cb(void *ctx) {
   s_back_timer = NULL;
-  enqueue("back", NULL);
-  pump();
+  do_action(s_back_action, true);
+}
+static void back_later(int a) {
+  s_back_action = a;
+  s_back_timer = app_timer_register(BACK_DELAY_MS, back_send_cb, NULL);
 }
 
-// Secondo clic mentre il primo è ancora in attesa = doppio BACK:
-// niente "indietro", si cambia dispositivo (telefono / Via Wi-Fi). Lo fa la parte
-// JS sul telefono; qui solo una vibrazione di conferma.
+// Secondo clic mentre il primo è ancora in attesa = doppio BACK (di base cambia
+// dispositivo). Se al doppio non è data un'azione, i due clic valgono come due singoli.
 static void back_click(ClickRecognizerRef r, void *ctx) {
   if (help_eats()) return;
+  if (finger_on()) {
+    use_finger();
+    if (!s_back_timer) back_later(key_action(K_F_BACK));
+    return;
+  }
   if (s_back_timer) {
     app_timer_cancel(s_back_timer);
     s_back_timer = NULL;
-    vibes_short_pulse();
-    ui_mode_pressed();
-    enqueue("mode", NULL);
-    pump();
-    return;
+    if (key_action(K_BACK2) != A_NONE) {
+      do_action(key_action(K_BACK2), true);
+      return;
+    }
+    do_action(s_back_action, true);
   }
-  s_back_timer = app_timer_register(BACK_DELAY_MS, back_send_cb, NULL);
+  back_later(key_action(K_BACK));
 }
 
 static void click_config(void *ctx) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 250, up_click);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 250, down_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
-  window_multi_click_subscribe(BUTTON_ID_SELECT, 2, 3, 0, true, select_multi);
+  const bool sel3 = key_action(K_SEL3) != A_NONE;
+  if (sel3 || key_action(K_SEL2) != A_NONE) {
+    window_multi_click_subscribe(BUTTON_ID_SELECT, 2, sel3 ? 3 : 2, 0, true, select_multi);
+  }
   window_long_click_subscribe(BUTTON_ID_SELECT, 500, select_long, NULL);
   window_single_click_subscribe(BUTTON_ID_BACK, back_click);
   window_raw_click_subscribe(BUTTON_ID_UP, up_raw_down, up_raw_up, NULL);
   window_raw_click_subscribe(BUTTON_ID_DOWN, down_raw_down, down_raw_up, NULL);
+}
+
+// Nuove azioni dei tasti: si rifà la configurazione dei clic (il doppio/triplo
+// clic di SELECT dipende dalle scelte) e si ridisegna l'aiuto.
+static void keys_changed(void) {
+  if (s_window) window_set_click_config_provider(s_window, click_config);
+  redraw();
 }
 
 // ------------------------------------------------------------------ grafica
@@ -918,6 +999,18 @@ static const char *status_text(bool wifi) {
 
 
 // Barra dei pulsanti, sopra a tutto. Con un dito sul touch SU/GIU scorrono di lato.
+// Microfono bianco centrato in (cx, cy), alto 15 px: col dito appoggiato sul
+// touch indica i tasti che avviano la dettatura.
+static void draw_mic(GContext *ctx, int cx, int cy) {
+  graphics_fill_rect(ctx, GRect(cx - 3, cy - 7, 7, 10), 3, GCornersAll);
+  graphics_context_set_stroke_width(ctx, 2);
+  graphics_draw_arc(ctx, GRect(cx - 6, cy - 6, 13, 12), GOvalScaleModeFitCircle,
+                    DEG_TO_TRIGANGLE(95), DEG_TO_TRIGANGLE(265));
+  graphics_context_set_stroke_width(ctx, 1);
+  graphics_draw_line(ctx, GPoint(cx, cy + 6), GPoint(cx, cy + 7));
+  graphics_draw_line(ctx, GPoint(cx - 3, cy + 7), GPoint(cx + 3, cy + 7));
+}
+
 static void draw_bar(GContext *ctx, GRect b) {
   const int w = b.size.w, h = b.size.h, cw = w - BAR_W;
   graphics_context_set_fill_color(ctx, GColorBlack);
@@ -927,9 +1020,12 @@ static void draw_bar(GContext *ctx, GRect b) {
   graphics_context_set_fill_color(ctx, GColorWhite);
   const bool side = s_touching && !s_dragging;
   const int bx = cw + BAR_W / 2;
-  draw_tri(ctx, bx, Y_UP, side ? 2 : 0, BTN_N);
-  graphics_fill_rect(ctx, GRect(bx - DOT_D / 2, Y_SEL - DOT_D / 2, DOT_D, DOT_D), DOT_D / 2, GCornersAll);
-  draw_tri(ctx, bx, Y_DOWN, side ? 3 : 1, BTN_N);
+  if (side && key_action(K_F_UP) == A_DICT) draw_mic(ctx, bx, Y_UP);
+  else draw_tri(ctx, bx, Y_UP, side ? 2 : 0, BTN_N);
+  if (side && key_action(K_F_SEL) == A_DICT) draw_mic(ctx, bx, Y_SEL);
+  else graphics_fill_rect(ctx, GRect(bx - DOT_D / 2, Y_SEL - DOT_D / 2, DOT_D, DOT_D), DOT_D / 2, GCornersAll);
+  if (side && key_action(K_F_DOWN) == A_DICT) draw_mic(ctx, bx, Y_DOWN);
+  else draw_tri(ctx, bx, Y_DOWN, side ? 3 : 1, BTN_N);
 }
 
 static void draw_main(GContext *ctx, GRect b, bool wifi) {
@@ -1063,52 +1159,118 @@ static void draw_sheet(GContext *ctx, GRect b, int f, int in, int out) {
   if (in != SCR_HELP) draw_bar(ctx, b);   // solo l'aiuto copre la barra
 }
 
+// Nomi brevi delle azioni per l'aiuto.
+static const char *act_name(int a) {
+  switch (a) {
+    case A_TAP:     return TR("clic", "click");
+    case A_LONG:    return TR("press. lunga", "long press");
+    case A_BACK:    return TR("indietro", "back");
+    case A_HOME:    return "Home";
+    case A_RECENTS: return TR("recenti", "recents");
+    case A_SUP:     return TR("scorri su", "scroll up");
+    case A_SDOWN:   return TR("scorri gi\xc3\xb9", "scroll down");
+    case A_SLEFT:   return TR("a sinistra", "scroll left");
+    case A_SRIGHT:  return TR("a destra", "scroll right");
+    case A_TILT:    return "tilt";
+    case A_MODE:    return TR("cambia dispositivo", "switch device");
+    case A_DICT:    return TR("detta", "dictate");
+    case A_HELP:    return TR("aiuto", "help");
+    case A_CLOSE:   return TR("chiudi app", "close app");
+    default:        return "";
+  }
+}
+
+#define HELP_ROWS 18
+#define HELP_LEN 64
+static char s_help_txt[HELP_ROWS][HELP_LEN];
+static const char *s_help_rows[HELP_ROWS + 1];
+static int s_help_n;
+
+static void help_row(const char *s) {
+  if (s_help_n >= HELP_ROWS) return;
+  strncpy(s_help_txt[s_help_n], s, HELP_LEN - 1);
+  s_help_txt[s_help_n][HELP_LEN - 1] = '\0';
+  s_help_rows[s_help_n] = s_help_txt[s_help_n];
+  s_help_n++;
+}
+
+// Aggiunge "[pre]azione" a [buf] (separata da " · "), se l'azione c'è.
+static void help_part(char *buf, const char *pre, int a) {
+  if (a == A_NONE) return;
+  size_t n = strlen(buf);
+  if (n && buf[n - 1] != ' ') strncat(buf, " \xc2\xb7 ", HELP_LEN - 1 - strlen(buf));
+  strncat(buf, pre, HELP_LEN - 1 - strlen(buf));
+  strncat(buf, act_name(a), HELP_LEN - 1 - strlen(buf));
+}
+
+// "Etichetta: a · b": la riga si aggiunge solo se c'è almeno un'azione.
+static void help_pair(const char *label, const char *pre1, int a1, const char *pre2, int a2) {
+  if (a1 == A_NONE && a2 == A_NONE) return;
+  char buf[HELP_LEN];
+  snprintf(buf, sizeof(buf), "%s: ", label);
+  help_part(buf, pre1, a1);
+  help_part(buf, pre2, a2);
+  help_row(buf);
+}
+
+// Righe dell'aiuto secondo le azioni scelte per i tasti.
+static void help_build(void) {
+  s_help_n = 0;
+  char buf[HELP_LEN];
+  help_row("#Touch");
+  help_row(TR("Scorri: muovi il cursore", "Slide: move the cursor"));
+  snprintf(buf, sizeof(buf), "%s", TR("Tocca: clic", "Touch: click"));
+  help_part(buf, TR("3 tocchi: ", "3 taps: "), key_action(K_TAP3));
+  help_row(buf);
+  help_row(TR("Tieni e solleva: pressione lunga", "Hold and lift: long press"));
+  help_row(TR("Tieni e scorri: trascina", "Hold and slide: drag"));
+  help_row(TR("#Tasti", "#Buttons"));
+  const int up = key_action(K_UP), dn = key_action(K_DOWN);
+  if (up == A_SUP && dn == A_SDOWN) help_row(TR("SU/GI\xc3\x99: scorri", "UP/DOWN: scroll"));
+  else help_pair(TR("SU", "UP"), "", up, TR("GI\xc3\x99: ", "DOWN: "), dn);
+  const int fup = key_action(K_F_UP), fdn = key_action(K_F_DOWN);
+  if (fup == A_SLEFT && fdn == A_SRIGHT) help_row(TR("Dito + SU/GI\xc3\x99: di lato", "Finger + UP/DOWN: sideways"));
+  else help_pair(TR("Dito + SU", "Finger + UP"), "", fup, TR("GI\xc3\x99: ", "DOWN: "), fdn);
+  snprintf(buf, sizeof(buf), "%s", TR("Centrale: ", "Middle: "));
+  help_part(buf, "", key_action(K_SEL));
+  help_part(buf, "2x ", key_action(K_SEL2));
+  help_part(buf, "3x ", key_action(K_SEL3));
+  if (buf[strlen(buf) - 1] != ' ') help_row(buf);
+  help_pair(TR("Centrale tenuto", "Hold middle"), "", key_action(K_SEL_HOLD), "", A_NONE);
+  const int bk = key_action(K_BACK), bk2 = key_action(K_BACK2);
+  if (bk == A_BACK) help_pair(TR("Indietro 2x", "Back 2x"), "", bk2, "", A_NONE);
+  else help_pair(TR("Indietro", "Back"), "", bk, "2x ", bk2);
+  help_pair(TR("Dito + Indietro", "Finger + Back"), "", key_action(K_F_BACK), "", A_NONE);
+  help_pair(TR("Dito + Centrale", "Finger + Middle"), "", key_action(K_F_SEL), "", A_NONE);
+  help_row(TR("Indietro tenuto: esci", "Hold Back: exit"));
+  if (key_action(K_UPDOWN) == A_HELP)
+    help_row(TR("SU+GI\xc3\x99: aiuto \xc2\xb7 un tasto lo chiude", "UP+DOWN: help \xc2\xb7 any key closes"));
+  else
+    help_pair(TR("SU+GI\xc3\x99", "UP+DOWN"), "", key_action(K_UPDOWN), "", A_NONE);
+  s_help_rows[s_help_n] = NULL;
+}
+
 static void draw_help(GContext *ctx, GRect b) {
   const int w = b.size.w;
   graphics_context_set_fill_color(ctx, GColorWhite);
   graphics_fill_rect(ctx, b, 0, GCornerNone);
   graphics_context_set_text_color(ctx, GColorBlack);
-  static const char *const it[] = {
-    "#Touch",
-    "Scorri: muovi il cursore",
-    "Tocca: clic \xc2\xb7 3 tocchi: detta",
-    "Tieni e solleva: pressione lunga",
-    "Tieni e scorri: trascina",
-    "#Tasti",
-    "SU/GI\xc3\x99: scorri",
-    "Dito + SU/GI\xc3\x99: di lato",
-    "Centrale: clic \xc2\xb7 2x recenti \xc2\xb7 3x tilt",
-    "Centrale tenuto: Home",
-    "Indietro 2x: cambia dispositivo",
-    "Indietro tenuto: esci",
-    "SU+GI\xc3\x99: aiuto \xc2\xb7 un tasto lo chiude",
-    NULL,
-  };
-  static const char *const en[] = {
-    "#Touch",
-    "Slide: move the cursor",
-    "Touch: click \xc2\xb7 3 taps: dictate",
-    "Hold and lift: long press",
-    "Hold and slide: drag",
-    "#Buttons",
-    "UP/DOWN: scroll",
-    "Finger + UP/DOWN: sideways",
-    "Middle: click \xc2\xb7 2x recents \xc2\xb7 3x tilt",
-    "Hold middle: Home",
-    "Back 2x: switch device",
-    "Hold Back: exit",
-    "UP+DOWN: help \xc2\xb7 any key closes",
-    NULL,
-  };
-  const char *const *rows = s_en ? en : it;
-  // Prima si misura tutto, poi si centra in altezza.
-  int total = 0;
-  for (int i = 0; rows[i]; i++) {
-    const bool head = rows[i][0] == '#';
-    const char *f = head ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14;
-    total += text_h(head ? rows[i] + 1 : rows[i], f, w - 12) + (head ? 0 : 2);
+  help_build();
+  const char *const *rows = s_help_rows;
+  // Prima si misura tutto, poi si centra in altezza (se non ci sta, righe più strette).
+  int total = 0, gap = 2;
+  for (int pass = 0; pass < 2; pass++) {
+    total = 0;
+    for (int i = 0; rows[i]; i++) {
+      const bool head = rows[i][0] == '#';
+      const char *f = head ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14;
+      total += text_h(head ? rows[i] + 1 : rows[i], f, w - 12) + (head ? 0 : gap);
+    }
+    if (total <= b.size.h - 4) break;
+    gap = 0;
   }
   int y = (b.size.h - total) / 2 - HELP_TOP;
+  if (y < -HELP_TOP) y = -HELP_TOP;
   const GColor hc = head_color(accent(s_target_wifi));
   for (int i = 0; rows[i]; i++) {
     const bool head = rows[i][0] == '#';
@@ -1117,7 +1279,7 @@ static void draw_help(GContext *ctx, GRect b) {
     graphics_context_set_text_color(ctx, head ? hc : GColorBlack);
     int th = text_h(s, f, w - 12);
     draw_text(ctx, s, f, GRect(6, y, w - 12, th + 4), GTextAlignmentLeft);
-    y += th + (head ? 0 : 2);
+    y += th + (head ? 0 : gap);
   }
 }
 
@@ -1166,11 +1328,17 @@ static void init(void) {
   if (persist_exists(PERSIST_LANG)) s_en = persist_read_bool(PERSIST_LANG);
   else s_en = strncmp(i18n_get_system_locale(), "it", 2) != 0;
   s_fast = persist_exists(PERSIST_FAST) ? persist_read_bool(PERSIST_FAST) : true;
+  s_vibe = persist_exists(PERSIST_VIBE) ? persist_read_bool(PERSIST_VIBE) : true;
+  if (persist_exists(PERSIST_KEYS)) {
+    char k[K_COUNT + 2];
+    persist_read_string(PERSIST_KEYS, k, sizeof(k));
+    if (keys_valid(k)) strcpy(s_keys, k);
+  }
   apply_fast();
   app_message_register_inbox_received(inbox_received);
   app_message_register_outbox_sent(outbox_sent);
   app_message_register_outbox_failed(outbox_failed);
-  app_message_open(128, 640);
+  app_message_open(256, 640);   // stato + colori + tasti
 
   s_morph_seq = gdraw_command_sequence_create_with_resource(RESOURCE_ID_PUNTATORE_TILT);
   s_sent_seq = gdraw_command_sequence_create_with_resource(RESOURCE_ID_SENT_SEQUENCE);

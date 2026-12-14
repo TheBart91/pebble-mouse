@@ -6,9 +6,9 @@ REQUIRES the free Pebble Mouse Android app (Android 11+), on the paired phone an
 https://github.com/TheBart91/pebble-mouse/releases/latest
 Setup guide: https://github.com/TheBart91/pebble-mouse
 
-Controls: drag = move, touch = tap, hold + lift = long press, hold + drag = drag, 3 touches = dictation, UP/DOWN = scroll (finger on screen + UP/DOWN = sideways), SELECT x2 = recent apps, SELECT x3 = tilt mode, hold SELECT = Home, BACK = back, BACK x2 = switch device.
+Controls: drag = move, touch = tap, hold + lift = long press, hold + drag = drag, finger on screen + SELECT = dictation, UP/DOWN = scroll (finger on screen + UP/DOWN = sideways), SELECT x2 = recent apps, SELECT x3 = tilt mode, hold SELECT = Home, BACK = back, BACK x2 = switch device. Every button and combination can be customized in the settings.
 
-Settings: Local or Wi-Fi mode, PIN, colors, Fast response or Battery saver, English or Italian.
+Settings: Local or Wi-Fi mode, PIN, custom buttons, colors, vibration on/off, Fast response or Battery saver, English or Italian.
 
 Private and secure: PIN required for every connection, everything stays on your local network, no data collected.
 
@@ -16,4 +16,4 @@ Free and open source (MIT). If you like it: https://ko-fi.com/thebart91
 
 ---
 
-Usa il touchscreen del Pebble Time 2 come trackpad per Android: cursore, tap, pressione lunga, trascinamento, scroll, indietro e dettatura, sul telefono o su un altro dispositivo via Wi-Fi. Richiede l'app Android gratuita Pebble Mouse (link sopra). Interfaccia in italiano se il telefono è in italiano.
+Usa il touchscreen del Pebble Time 2 come trackpad per Android: cursore, tap, pressione lunga, trascinamento, scroll, indietro e dettatura, tasti personalizzabili, sul telefono o su un altro dispositivo via Wi-Fi. Richiede l'app Android gratuita Pebble Mouse (link sopra). Interfaccia in italiano se il telefono è in italiano.

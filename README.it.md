@@ -34,19 +34,21 @@ Apri Pebble Mouse sull'orologio: il bollino verde accanto all'icona del telefono
 |---|---|
 | Trascina sul touch | muove il cursore |
 | Tocco breve | tap |
-| 3 tocchi di fila | dettatura: parli, confermi sull'orologio e il testo viene scritto nel campo attivo |
 | Tieni fermo ~0,4 s (vibra) e solleva | pressione lunga |
 | Tieni fermo ~0,4 s (vibra) e trascina | tieni premuto e trascina (icone, selezione testo, slider) |
 | SU / GIÙ | scroll in alto / in basso (continuo se tenuti premuti) |
 | Dito sul touch + SU / GIÙ | scroll a sinistra / destra |
+| Dito sul touch + SELECT | dettatura: parli, confermi sull'orologio e il testo viene scritto nel campo attivo (col dito appoggiato, nella barra dei tasti compare un microfono) |
 | SELECT / 2 volte / tenuto | tap / app recenti / Home |
 | SELECT 3 volte | inclinazione sì/no: muovi il cursore inclinando il polso |
 | BACK / tenuto | indietro / esci dall'app |
 | BACK 2 volte | passa dal telefono al dispositivo Wi-Fi e viceversa |
 | SU + GIÙ insieme | mostra l'aiuto (la prima volta si apre da solo) |
 
+Questi sono i comandi di base. Nelle impostazioni (*Tasti* → *Personalizzati*) si può dare un'altra azione a ogni tasto e combinazione, tranne *BACK tenuto*, che esce sempre. Ci sono anche due combinazioni libere: *3 tocchi* e *Dito + BACK*. Azioni: clic, pressione lunga, indietro, Home, app recenti, scroll nelle quattro direzioni, inclinazione, cambia dispositivo, dettatura, aiuto, chiudi l'app, oppure niente. L'aiuto sull'orologio segue le scelte fatte.
+
 Nell'app Android si regolano velocità e accelerazione del cursore, e con un monitor collegato (Samsung DeX) il cursore può andare sullo schermo esterno.
-Nelle impostazioni dell'app per l'orologio si scelgono i colori (sfondo telefono, sfondo dispositivo, puntatore premuto, testi e icone), *Risposta rapida* o *Risparmio batteria* e la lingua (automatica, inglese, italiano).
+Nelle impostazioni dell'app per l'orologio si scelgono anche i colori (sfondo telefono, sfondo dispositivo, puntatore premuto, testi e icone), *Risposta rapida* o *Risparmio batteria*, la vibrazione sì/no (al cambio di dispositivo e di inclinazione) e la lingua (automatica, inglese, italiano).
 
 Consiglio: se l'altro dispositivo usa l'hotspot del telefono, meglio la banda **5 GHz**: a 2,4 GHz il Wi-Fi si divide la radio col Bluetooth dell'orologio e il cursore è un po' meno pronto.
 
