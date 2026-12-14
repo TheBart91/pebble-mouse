@@ -33,6 +33,8 @@
     <string name="port_invalid">Porta non valida (1024–65535)</string>
     <string name="port_set">Porta impostata a %1$d</string>
     <string name="screen_this">questo schermo</string>
+    <string name="switch_always">Cursore sempre visibile</string>
+    <string name="always_hint">Spento: il cursore si nasconde dopo 10 secondi senza movimento e ricompare quando tocchi l\'orologio.</string>
     <string name="screen_external">schermo esterno (%1$s)</string>
     <string name="external_display">esterno</string>
     <string name="st_off_title">Servizio spento</string>

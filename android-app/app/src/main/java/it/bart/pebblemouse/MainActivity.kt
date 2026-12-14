@@ -159,6 +159,13 @@ class MainActivity : Activity() {
             }
         }
 
+        findViewById<Switch>(R.id.always).apply {
+            isChecked = Prefs.alwaysVisible(this@MainActivity)
+            setOnCheckedChangeListener { _, checked ->
+                Prefs.get(this@MainActivity).edit().putBoolean(Prefs.KEY_ALWAYS, checked).apply()
+            }
+        }
+
         btnBattery.setOnClickListener {
             if (isIgnoringBattery()) {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))

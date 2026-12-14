@@ -12,6 +12,7 @@ object Prefs {
     const val KEY_REMOTE = "allow_remote"
     const val KEY_ACCEL = "acceleration"
     const val KEY_EXTERNAL = "external_display"
+    const val KEY_ALWAYS = "cursor_always_visible"
 
     const val DEFAULT_PORT = 8765
     const val DEFAULT_SENS = 1.5f
@@ -34,6 +35,9 @@ object Prefs {
 
     /** Cursore sullo schermo esterno (Samsung DeX, monitor) quando è collegato. */
     fun externalDisplay(ctx: Context): Boolean = get(ctx).getBoolean(KEY_EXTERNAL, true)
+
+    /** Cursore sempre visibile, invece di nasconderlo dopo 10 secondi senza movimento. */
+    fun alwaysVisible(ctx: Context): Boolean = get(ctx).getBoolean(KEY_ALWAYS, false)
 
     /** false = modalità Locale: accetta solo connessioni dallo stesso dispositivo (127.0.0.1). */
     fun allowRemote(ctx: Context): Boolean = get(ctx).getBoolean(KEY_REMOTE, false)

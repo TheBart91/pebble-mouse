@@ -248,6 +248,16 @@
             <TextView
                 style="@style/Hint"
                 android:text="@string/external_hint" />
+
+            <Switch
+                android:id="@+id/always"
+                style="@style/SwitchRow"
+                android:layout_marginTop="10dp"
+                android:text="@string/switch_always" />
+
+            <TextView
+                style="@style/Hint"
+                android:text="@string/always_hint" />
         </LinearLayout>
 
         <!-- Batteria e avanzate -->

@@ -47,7 +47,7 @@ Apri Pebble Mouse sull'orologio: il bollino verde accanto all'icona del telefono
 
 Questi sono i comandi di base. Nelle impostazioni (*Tasti* → *Personalizzati*) si può dare un'altra azione a ogni tasto e combinazione, tranne *BACK tenuto*, che esce sempre. Ci sono anche due combinazioni libere: *3 tocchi* e *Dito + BACK*. Azioni: clic, pressione lunga, indietro, Home, app recenti, scroll nelle quattro direzioni, inclinazione, cambia dispositivo, dettatura, aiuto, chiudi l'app, oppure niente. L'aiuto sull'orologio segue le scelte fatte.
 
-Nell'app Android si regolano velocità e accelerazione del cursore, e con un monitor collegato (Samsung DeX) il cursore può andare sullo schermo esterno.
+Nell'app Android si regolano velocità e accelerazione del cursore, si può tenere il cursore sempre visibile (altrimenti si nasconde dopo 10 secondi senza movimento), e con un monitor collegato (Samsung DeX) il cursore può andare sullo schermo esterno.
 Nelle impostazioni dell'app per l'orologio si scelgono anche i colori (sfondo telefono, sfondo dispositivo, puntatore premuto, testi e icone), *Risposta rapida* o *Risparmio batteria*, la vibrazione sì/no (al cambio di dispositivo e di inclinazione) e la lingua (automatica, inglese, italiano).
 
 Consiglio: se l'altro dispositivo usa l'hotspot del telefono, meglio la banda **5 GHz**: a 2,4 GHz il Wi-Fi si divide la radio col Bluetooth dell'orologio e il cursore è un po' meno pronto.

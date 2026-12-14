@@ -34,6 +34,8 @@
     <string name="port_invalid">Invalid port (1024–65535)</string>
     <string name="port_set">Port set to %1$d</string>
     <string name="screen_this">this screen</string>
+    <string name="switch_always">Cursor always visible</string>
+    <string name="always_hint">Off: the cursor hides after 10 seconds without movement and comes back when you touch the watch.</string>
     <string name="screen_external">external screen (%1$s)</string>
     <string name="external_display">external</string>
     <string name="st_off_title">Service off</string>

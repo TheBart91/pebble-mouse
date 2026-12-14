@@ -49,7 +49,7 @@ Open Pebble Mouse on the watch: a green dot next to the phone (or Wi-Fi) icon me
 
 These are the defaults. In the settings (*Buttons* → *Custom*) you can give every button and combination another action, except *hold BACK*, which always exits. There are also two free combinations: *3 touches* and *Finger + BACK*. Actions: click, long press, back, Home, recent apps, scroll in four directions, tilt, switch device, dictation, help, close the app, or nothing. The help on the watch follows your choices.
 
-In the Android app you can set cursor speed and acceleration, and with a monitor connected (Samsung DeX) the cursor can move to the external screen.
+In the Android app you can set cursor speed and acceleration, keep the cursor always visible (otherwise it hides after 10 seconds without movement), and with a monitor connected (Samsung DeX) the cursor can move to the external screen.
 In the watch app settings you can also choose the colors (phone background, device background, pressed pointer, text and icons), *Fast response* or *Battery saver*, vibration on or off (when switching device or tilt), and the language (automatic, English, Italian).
 
 Tip: if the other device uses the phone's hotspot, prefer the **5 GHz** band: at 2.4 GHz Wi-Fi shares the radio with the watch's Bluetooth and the cursor is a little less responsive.

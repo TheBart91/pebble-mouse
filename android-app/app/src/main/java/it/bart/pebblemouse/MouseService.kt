@@ -103,6 +103,7 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             Prefs.KEY_SENS -> sensitivity = Prefs.sensitivity(this)
             Prefs.KEY_ACCEL -> acceleration = Prefs.acceleration(this)
             Prefs.KEY_EXTERNAL -> refreshDisplay()
+            Prefs.KEY_ALWAYS -> scheduleHide()
             Prefs.KEY_PORT, Prefs.KEY_PIN, Prefs.KEY_REMOTE -> restartServer()
         }
     }
@@ -481,7 +482,7 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         wm = w
         cursor = c
         params = p
-        main.postDelayed(hideCursor, HIDE_MS)
+        scheduleHide()
     }
 
     private fun updateCursor() {
@@ -491,8 +492,14 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         p.y = (y - c.tipPx).toInt()
         c.visibility = View.VISIBLE
         try { wm?.updateViewLayout(c, p) } catch (_: Exception) {}
+        scheduleHide()
+    }
+
+    /** Nasconde il cursore dopo HIDE_MS senza movimento, a meno che sia scelto "sempre visibile". */
+    private fun scheduleHide() {
         main.removeCallbacks(hideCursor)
-        if (dragStroke == null) main.postDelayed(hideCursor, HIDE_MS)
+        if (Prefs.alwaysVisible(this)) cursor?.visibility = View.VISIBLE
+        else if (dragStroke == null) main.postDelayed(hideCursor, HIDE_MS)
     }
 
     /** Dimensioni reali dello schermo nella rotazione attuale. */
