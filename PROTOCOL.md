@@ -83,3 +83,20 @@ Verso il tablet i comandi viaggiano in **UDP** sulla stessa porta (un pacchetto 
 chiave sconosciuta                            -> {"t":"err","msg":"auth"}  (il client rifà hello)
 ```
 Stesse regole di sicurezza del WebSocket: PIN, rete solo con "Anche dalla rete", blocco dopo 5 PIN sbagliati.
+
+## Ricevitore per Windows (`windows-app/`)
+
+Riceve solo in UDP, con lo stesso protocollo e le stesse regole (è sempre aperto alla rete: finché il
+programma è acceso accetta chi conosce il PIN). Traduzione dei comandi:
+
+| Comando | Su Windows |
+|---|---|
+| `move` | sposta il mouse (velocità × ingrandimento dello schermo, stessa accelerazione di Android) |
+| `tap` | clic sinistro |
+| `long` | clic destro |
+| `down` / `up` | preme / rilascia il pulsante sinistro (`hold` ignorato); rilasciato anche se il collegamento cade |
+| `scroll` | rotella, 2 scatti (orizzontale per `left` / `right`) |
+| `back` | pulsante "indietro" del mouse |
+| `home` | tasto Windows (menu Start) |
+| `recents` | Windows + Tab (visualizzazione attività) |
+| `text` | digita il testo; gli "a capo" diventano spazi |

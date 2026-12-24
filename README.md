@@ -1,8 +1,8 @@
 # Pebble Mouse
 
-**Use the touchscreen of your Pebble Time 2 as a trackpad for Android.**
+**Use the touchscreen of your Pebble Time 2 as a trackpad for Android and Windows.**
 Move the cursor, tap, long press, drag, scroll, go back, and even dictate text, from your wrist.
-The cursor can appear on the phone paired with the watch, or on another Android device (tablet, second phone) on the same Wi-Fi network.
+The cursor can appear on the phone paired with the watch, or on another device on the same Wi-Fi network: an Android tablet or second phone, or a Windows PC.
 
 [Italiano](README.it.md) · [Support the project on Ko-fi](https://ko-fi.com/thebart91)
 
@@ -11,10 +11,11 @@ The cursor can appear on the phone paired with the watch, or on another Android 
 ## What you need
 
 - A **Pebble Time 2** (touchscreen) with the Pebble app by Core Devices on an Android phone.
-- **Android 11 or newer** on every device you want to control.
-- Two pieces of software, both free:
+- **Android 11 or newer** on the phone and on every Android device you want to control; **Windows 10 or 11** for a PC.
+- The software, all free:
   - the **watch app** Pebble Mouse (Pebble Appstore, or the `.pbw` file in [Releases](https://github.com/TheBart91/pebble-mouse/releases/latest));
-  - the **Android app** Pebble Mouse (`.apk` in [Releases](https://github.com/TheBart91/pebble-mouse/releases/latest)), on the phone paired with the watch **and** on every other device you want to control.
+  - the **Android app** Pebble Mouse (`.apk` in [Releases](https://github.com/TheBart91/pebble-mouse/releases/latest)), on the phone paired with the watch **and** on every other Android device you want to control;
+  - only to control a PC: the **Windows program** `PebbleMouse-Windows.exe` in [Releases](https://github.com/TheBart91/pebble-mouse/releases/latest).
 
 ## Setup
 
@@ -29,6 +30,27 @@ The cursor can appear on the phone paired with the watch, or on another Android 
 5. The first time, the Pebble app asks to allow Pebble Mouse to use the **local network** and to talk to the Android app: allow both.
 
 Open Pebble Mouse on the watch: a green dot next to the phone (or Wi-Fi) icon means you are connected.
+
+## Windows PC
+
+The PC works as the *Over Wi-Fi* device. The phone still needs the Android app, set up as above.
+
+1. Download `PebbleMouse-Windows.exe` and open it: there is nothing to install. It is not digitally signed, so Windows may show "Windows protected your PC": choose *More info* → *Run anyway*.
+2. When Windows asks, allow network access. If your Wi-Fi is set as a *Public* network in Windows, public networks must be allowed too.
+3. In the watch app settings choose *Over Wi-Fi* and enter the IP address and PIN shown in the window. Phone and PC must be on the same network; a VPN can get in the way.
+
+| Command | On Windows |
+|---|---|
+| tap / long press | left click / right click |
+| press and drag | drag with the left button |
+| scroll | mouse wheel |
+| back | mouse "back" button (browser, folders) |
+| Home / recent apps | Start menu / Task View |
+| dictation | types into the active field |
+
+Closing the window keeps the program running near the Windows clock; to quit, right click its icon → *Exit*. Speed, acceleration and *Start with Windows* are in the window.
+
+Limits: the watch settings hold **one Wi-Fi device at a time**, so to go from a tablet to a PC you change the IP address and PIN there. Windows does not let the program click on windows that run as administrator.
 
 ## Controls
 
@@ -58,7 +80,7 @@ Tip: if the other device uses the phone's hotspot, prefer the **5 GHz** band: at
 
 - Pebble Mouse uses Android's accessibility service only to draw the cursor, perform the gestures you make on the watch, and type dictated text into the focused field. It does not store or send screen content anywhere.
 - Every connection needs the 6-digit PIN; after 5 wrong attempts the address is blocked for a minute.
-- By default only the device itself is accepted; other devices are accepted only with *Also over Wi-Fi* turned on. Everything stays on your local network: no Internet servers are involved.
+- On Android, by default only the device itself is accepted; other devices are accepted only with *Also over Wi-Fi* turned on. The Windows program accepts connections with the right PIN while it is running. Everything stays on your local network: no Internet servers are involved.
 - Turning off the accessibility service turns everything off.
 
 ## How it works
@@ -68,7 +90,7 @@ Pebble (C app) --Bluetooth--> Pebble app on the phone --> Pebble Mouse Android a
                                                              |-- local: cursor on the phone
                                                              '-- Wi-Fi (UDP): Pebble Mouse on the other device
 ```
-The PebbleKit JS part only tells the Android app where to send commands and shows the status on the watch. Details in [PROTOCOL.md](PROTOCOL.md) (in Italian).
+The PebbleKit JS part only tells the Android app where to send commands and shows the status on the watch. On a PC the Windows program receives the same Wi-Fi commands and moves the real mouse. Details in [PROTOCOL.md](PROTOCOL.md) (in Italian).
 
 ## Building from source
 
@@ -76,6 +98,7 @@ The PebbleKit JS part only tells the Android app where to send commands and show
 - **Watch app** (`pebble-app/`, C + PebbleKit JS): built with [CloudPebble](https://cloudpebble.repebble.com) or the Pebble SDK, platform `emery`. Message keys, in this order: `cmd`, `dir`, `dx`, `dy`, `status`, `text`, `target`, `theme` (the colors), `fast`, `conn`, `lang`, `vibe`, `keys` (the button actions).
   The `.pbw` must then declare the Android companion app (`companionApp` in `appinfo.json`), so that the Pebble app also delivers watch messages to it:
   `powershell -ExecutionPolicy Bypass -File tools\add-companion.ps1 -In <downloaded.pbw> -Out pebble-mouse.pbw`
+- **Windows program** (`windows-app/`, C#): `powershell -ExecutionPolicy Bypass -File windows-app\build.ps1` uses the compiler included in Windows; `windows-app\test.ps1` tests it with fake commands, without moving the mouse.
 - `tools/test-client.html`: a small web page to test the cursor from a PC without the watch (`adb forward tcp:8765 tcp:8765`, then connect to `127.0.0.1` with the PIN).
 
 ## Support

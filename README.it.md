@@ -1,18 +1,19 @@
 # Pebble Mouse
 
-**Usa il touchscreen del Pebble Time 2 come trackpad per Android.**
+**Usa il touchscreen del Pebble Time 2 come trackpad per Android e Windows.**
 Muovi il cursore, fai tap, pressioni lunghe, trascinamenti, scroll, "indietro" e perfino dettatura, dal polso.
-Il cursore può comparire sul telefono abbinato all'orologio oppure su un altro dispositivo Android (tablet, secondo telefono) sulla stessa rete Wi-Fi.
+Il cursore può comparire sul telefono abbinato all'orologio oppure su un altro dispositivo sulla stessa rete Wi-Fi: un tablet o un secondo telefono Android, o un PC Windows.
 
 [English](README.md) · [Sostieni il progetto su Ko-fi](https://ko-fi.com/thebart91)
 
 ## Cosa serve
 
 - Un **Pebble Time 2** (touchscreen) con l'app Pebble di Core Devices su un telefono Android.
-- **Android 11 o successivo** su ogni dispositivo da comandare.
-- Due programmi, entrambi gratuiti:
+- **Android 11 o successivo** sul telefono e su ogni dispositivo Android da comandare; **Windows 10 o 11** per un PC.
+- I programmi, tutti gratuiti:
   - l'**app per l'orologio** Pebble Mouse (Pebble Appstore, oppure il file `.pbw` nelle [Release](https://github.com/TheBart91/pebble-mouse/releases/latest));
-  - l'**app Android** Pebble Mouse (`.apk` nelle [Release](https://github.com/TheBart91/pebble-mouse/releases/latest)), sul telefono abbinato all'orologio **e** su ogni altro dispositivo da comandare.
+  - l'**app Android** Pebble Mouse (`.apk` nelle [Release](https://github.com/TheBart91/pebble-mouse/releases/latest)), sul telefono abbinato all'orologio **e** su ogni altro dispositivo Android da comandare;
+  - solo per comandare un PC: il **programma per Windows** `PebbleMouse-Windows.exe` nelle [Release](https://github.com/TheBart91/pebble-mouse/releases/latest).
 
 ## Installazione
 
@@ -27,6 +28,27 @@ Il cursore può comparire sul telefono abbinato all'orologio oppure su un altro 
 5. La prima volta l'app Pebble chiede di permettere a Pebble Mouse l'uso della **rete locale** e la comunicazione con l'app Android: consenti entrambi.
 
 Apri Pebble Mouse sull'orologio: il bollino verde accanto all'icona del telefono (o del Wi-Fi) vuol dire che sei collegato.
+
+## PC Windows
+
+Il PC fa da dispositivo *Via Wi-Fi*. Sul telefono serve comunque l'app Android, impostata come sopra.
+
+1. Scarica `PebbleMouse-Windows.exe` e aprilo: non c'è niente da installare. Non ha una firma digitale, quindi Windows può mostrare "PC protetto da Windows": scegli *Ulteriori informazioni* → *Esegui comunque*.
+2. Quando Windows lo chiede, consenti l'accesso alla rete. Se il tuo Wi-Fi in Windows è impostato come rete *Pubblica*, vanno consentite anche le reti pubbliche.
+3. Nelle impostazioni dell'app per l'orologio scegli *Via Wi-Fi* e scrivi l'indirizzo IP e il PIN mostrati nella finestra. Telefono e PC devono essere sulla stessa rete; una VPN può dare fastidio.
+
+| Comando | Su Windows |
+|---|---|
+| tap / pressione lunga | clic sinistro / clic destro |
+| tieni premuto e trascina | trascina col pulsante sinistro |
+| scroll | rotella del mouse |
+| indietro | pulsante "indietro" del mouse (browser, cartelle) |
+| Home / app recenti | menu Start / Visualizzazione attività |
+| dettatura | scrive nel campo attivo |
+
+Chiudendo la finestra il programma resta attivo vicino all'orologio di Windows; per spegnerlo, tasto destro sull'icona → *Esci*. Velocità, accelerazione e *Avvia con Windows* si regolano nella finestra.
+
+Limiti: nelle impostazioni dell'orologio c'è posto per **un solo dispositivo Wi-Fi alla volta**, quindi per passare dal tablet al PC si cambiano lì indirizzo IP e PIN. Windows non permette al programma di fare clic sulle finestre aperte come amministratore.
 
 ## Comandi
 
@@ -56,7 +78,7 @@ Consiglio: se l'altro dispositivo usa l'hotspot del telefono, meglio la banda **
 
 - Pebble Mouse usa il servizio di accessibilità di Android solo per disegnare il cursore, eseguire i gesti fatti sull'orologio e scrivere il testo dettato nel campo attivo. Non salva né invia il contenuto dello schermo.
 - Ogni connessione richiede il PIN di 6 cifre; dopo 5 tentativi sbagliati l'indirizzo viene bloccato per un minuto.
-- Di base si accetta solo il dispositivo stesso; gli altri solo con *Anche via Wi-Fi* acceso. Tutto resta nella rete di casa: nessun server su Internet.
+- Su Android di base si accetta solo il dispositivo stesso; gli altri solo con *Anche via Wi-Fi* acceso. Il programma per Windows, finché è acceso, accetta chi ha il PIN giusto. Tutto resta nella rete di casa: nessun server su Internet.
 - Spegnendo il servizio di accessibilità si spegne tutto.
 
 ## Compilare dai sorgenti
