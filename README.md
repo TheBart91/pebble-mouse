@@ -65,16 +65,20 @@ Limits: the watch settings hold **one Wi-Fi device at a time**, so to go from a 
 | Finger on the touchscreen + UP / DOWN | scroll left / right |
 | Finger on the touchscreen + SELECT | dictation: speak, confirm on the watch, and the text is typed into the active text field (a microphone appears in the button bar while your finger is down) |
 | SELECT / twice / hold | tap / recent apps / Home |
-| SELECT 3 times | tilt mode on/off: move the cursor by tilting your wrist |
+| SELECT 3 times | music player |
+| Finger on screen + BACK | tilt mode on/off: move the cursor by tilting your wrist |
 | BACK / hold | back / exit the app |
 | BACK twice | switch between phone and Wi-Fi device |
 | UP + DOWN together | show the help (it also opens by itself the first time) |
 
-These are the defaults. In the settings (*Buttons* → *Custom*) you can give every button and combination another action, except *hold BACK*, which always exits. There are also two free combinations: *3 touches* and *Finger + BACK*. Actions: click, long press, back, Home, recent apps, scroll in four directions, tilt, switch device, dictation, help, close the app, play/pause, next or previous track, volume, or nothing. The help on the watch follows your choices.
+These are the defaults. In the settings (*Buttons* → *Custom*) you can give every button and combination another action, except *hold BACK*, which always exits. There is also a free combination: *3 touches*. Actions: click, long press, back, Home, recent apps, scroll in four directions, tilt, switch device, dictation, help, close the app, play/pause, next or previous track, volume, or nothing. The help on the watch follows your choices.
 
-**Music player.** Shake your wrist while Pebble Mouse is open and the mouse turns into a music player; shake again (or press Back) to return to the mouse. It works like the Pebble music app: *Up* / *Down* = previous / next track (hold them for the volume), *middle* = shows the volume buttons, press it twice (or hold it) to pause, once to play again. It controls the device you are using the mouse on. To see title, artist and time, give "notification access" to the Pebble Mouse app on that device (*Player on the watch* section): it is used only for music, and the controls work without it. On Windows no permission is needed. In the settings the shake can be light, normal, firm or off, and you can give *Open the music player* to a button.
+**Music player.** Press *middle* 3 times and the mouse turns into a music player; to return to the mouse press Back, tap the small arrow at the top or slide your finger down. Tap the big icon to play or pause; press the time bar for a moment and drag it to move through the track (to cancel, move your finger up before lifting it): the music app must allow it. It works like the Pebble music app: *Up* / *Down* = previous / next track (hold them for the volume), *middle* = shows the volume buttons, press it twice (or hold it) to pause, once to play again. It controls the device you are using the mouse on. To see title, artist and time, give "notification access" to the Pebble Mouse app on that device (*Player on the watch* section): it is used only for music, and the controls work without it. On Windows no permission is needed.
 
-**Gestures (experimental, off by default).** In the *Gestures* section of the settings you can turn on two gestures made with the hand that wears the watch, each with an action of your choice: *double pinch* of thumb and index finger (default: play/pause) and *triple pinch* (next track). They work only while Pebble Mouse is open on the watch and use more battery. A bump on the table can sometimes be taken for a gesture: you can adjust the sensitivity.
+**Gestures (experimental, off by default).** Turn them on with the switch in the *Gestures* section of the settings. They work while Pebble Mouse is open, each with an action of your choice:
+
+- *Palm on the screen* (nothing by default): with the backlight on, rest the palm of your other hand on the watch. If the light is off, touch the screen first. It needs PebbleOS 4.48 or later.
+- *Double and triple pinch* of thumb and index finger (tap and long press by default), with the hand that wears the watch. They use more battery, and a bump on the table can sometimes be taken for a gesture.
 
 In the Android app you can set cursor speed and acceleration, keep the cursor always visible (otherwise it hides after 10 seconds without movement), and with a monitor connected (Samsung DeX) the cursor can move to the external screen.
 In the watch app settings you can also choose the colors (phone background, device background, pressed pointer, text and icons), *Fast response* or *Battery saver*, vibration on or off (when switching device or tilt), and the language (automatic, English, Italian).

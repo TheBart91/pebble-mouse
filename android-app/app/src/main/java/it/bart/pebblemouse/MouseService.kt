@@ -66,6 +66,12 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
     private var dragX = 0f
     private var dragY = 0f
 
+    // Scroll: singolo, o continuo se il tasto dell'orologio resta premuto.
+    private var scrollDir = ""
+    private var scrollAt = 0L          // ultimo comando ricevuto
+    private var scrollBusy = false     // un gesto di scroll e' in corso
+    private var scrollNext = false     // un altro comando e' arrivato nel frattempo
+
     private val hideCursor = Runnable { cursor?.visibility = View.INVISIBLE }
 
     // ---------------------------------------------------------------- ciclo di vita
@@ -145,6 +151,7 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         NowPlaying.clear()
         removeCursor()
         dragStroke = null
+        scrollBusy = false
         ServiceStatus.serviceOn = false
         ServiceStatus.listening = false
         ServiceStatus.wsClients = 0
@@ -199,6 +206,10 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
 
     /** Play/pausa e brani come i tasti delle cuffie (li riceve l'app che sta suonando); volume dei contenuti. */
     private fun media(action: String) {
+        if (action.startsWith("seek:")) {   // barra del tempo trascinata sull'orologio (secondi)
+            action.substring(5).toLongOrNull()?.let { NowPlaying.seek(it) }
+            return
+        }
         val audio = getSystemService(AudioManager::class.java) ?: return
         val key = when (action) {
             "play" -> playPauseKey(audio)
@@ -327,27 +338,86 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
      * delle notifiche o attivare il gesto "indietro" dai lati.
      */
     private fun scroll(dir: String) {
+        val now = SystemClock.elapsedRealtime()
+        val held = dir == scrollDir && now - scrollAt < SCROLL_HELD_MS
+        scrollDir = dir
+        scrollAt = now
+        if (scrollBusy) { scrollNext = true; return }   // mai interrompere quello in corso
+        if (held) scrollGrip() else scrollOnce()
+    }
+
+    /** Pressione singola: uno scorrimento breve. */
+    private fun scrollOnce() {
+        val s = scrollLine(SCROLL_FRACTION) ?: return
+        scrollNext = false
+        scrollBusy = true
+        val path = Path().apply { moveTo(s.x, s.y); lineTo(s.x + s.dx * s.length, s.y + s.dy * s.length) }
+        Log.d(TAG, "scroll $scrollDir: singolo da (${s.x.toInt()},${s.y.toInt()})")
+        dispatch(GestureDescription.StrokeDescription(path, 0, SCROLL_MS)) { ok ->
+            scrollBusy = false
+            Log.d(TAG, "scroll ${if (ok) "completato" else "annullato"}")
+            if (ok && scrollNext) scrollGrip()
+        }
+    }
+
+    /**
+     * Tasto tenuto: il dito resta appoggiato e scorre a velocità costante finché arrivano
+     * comandi, invece di staccarsi a ogni ripetizione. A fine corsa si riappoggia e continua.
+     */
+    private fun scrollGrip() {
+        val s = scrollLine(SCROLL_GRIP) ?: return
+        val size = screenSize()
+        val speed = min(size.x, size.y) * SCROLL_FRACTION / SCROLL_MS   // la stessa della pressione singola
+        Log.d(TAG, "scroll $scrollDir: continuo da (${s.x.toInt()},${s.y.toInt()}) per ${s.length.toInt()} px")
+        scrollSegment(null, s, 0f, speed, scrollDir)
+    }
+
+    private fun scrollSegment(prev: GestureDescription.StrokeDescription?, s: ScrollLine, done: Float, speed: Float, dir: String) {
+        val to = min(done + speed * SCROLL_SEGMENT_MS, s.length)
+        val ms = max(((to - done) / speed).toLong(), 1L)
+        val last = scrollExpired() || dir != scrollDir || s.length - to < speed * SCROLL_SEGMENT_MS / 2
+        val path = Path().apply {
+            moveTo(s.x + s.dx * done, s.y + s.dy * done)
+            lineTo(s.x + s.dx * to, s.y + s.dy * to)
+        }
+        val stroke = try {
+            prev?.continueStroke(path, 0, ms, !last) ?: GestureDescription.StrokeDescription(path, 0, ms, !last)
+        } catch (e: IllegalArgumentException) {
+            scrollBusy = false; return
+        }
+        scrollBusy = true
+        dispatch(stroke) { ok ->
+            scrollBusy = false
+            when {
+                !ok -> Log.d(TAG, "scroll annullato")
+                !last -> scrollSegment(stroke, s, to, speed, dir)
+                scrollExpired() -> Log.d(TAG, "scroll fine")
+                else -> scrollGrip()
+            }
+        }
+    }
+
+    /** Da un po' non arrivano ripetizioni: il tasto è stato lasciato. */
+    private fun scrollExpired() = SystemClock.elapsedRealtime() - scrollAt >= SCROLL_GRACE_MS
+
+    private class ScrollLine(val x: Float, val y: Float, val dx: Float, val dy: Float, val length: Float)
+
+    /** Linea del dito, vicino al cursore ma lontano dai bordi. La corsa breve parte dal cursore, quella lunga e' centrata su di esso. */
+    private fun scrollLine(fraction: Float): ScrollLine? {
         updateCursor()
         val size = screenSize()
-        val dist = min(size.x, size.y) * SCROLL_FRACTION
-        var dx = 0f
-        var dy = 0f
-        when (dir) {
-            "up" -> dy = dist
-            "down" -> dy = -dist
-            "left" -> dx = dist
-            "right" -> dx = -dist
-            else -> return
-        }
+        val dx = when (scrollDir) { "left" -> 1f; "right" -> -1f; else -> 0f }
+        val dy = when (scrollDir) { "up" -> 1f; "down" -> -1f; else -> 0f }
+        if (dx == 0f && dy == 0f) return null
         val mx = max(48 * density, size.x * 0.08f)
         val my = max(64 * density, size.y * 0.10f)
-        val sx = x.coerceIn(mx + max(0f, -dx), size.x - mx - max(0f, dx))
-        val sy = y.coerceIn(my + max(0f, -dy), size.y - my - max(0f, dy))
-        val path = Path().apply { moveTo(sx, sy); lineTo(sx + dx, sy + dy) }
-        Log.d(TAG, "scroll $dir: da (${sx.toInt()},${sy.toInt()}) a (${(sx + dx).toInt()},${(sy + dy).toInt()})")
-        dispatch(GestureDescription.StrokeDescription(path, 0, SCROLL_MS)) { ok ->
-            Log.d(TAG, "scroll $dir ${if (ok) "completato" else "annullato"}")
-        }
+        val single = fraction == SCROLL_FRACTION
+        val side = if (dx != 0f) size.x - 2 * mx else size.y - 2 * my
+        val length = min(side, (if (single) min(size.x, size.y) else if (dx != 0f) size.x else size.y) * fraction)
+        val back = if (single) 0f else length / 2
+        val sx = (x - dx * back).coerceIn(mx + max(0f, -dx * length), size.x - mx - max(0f, dx * length))
+        val sy = (y - dy * back).coerceIn(my + max(0f, -dy * length), size.y - my - max(0f, dy * length))
+        return ScrollLine(sx, sy, dx, dy, length)
     }
 
     // ---------------------------------------------------------------- trascinamento
@@ -570,6 +640,10 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         const val HOLD_MS = 600L
         const val SCROLL_MS = 250L
         const val SCROLL_FRACTION = 0.3f
+        const val SCROLL_GRIP = 0.6f        // corsa del dito nello scroll continuo (parte dello schermo)
+        const val SCROLL_SEGMENT_MS = 100L
+        const val SCROLL_HELD_MS = 420L     // comandi piu' vicini di cosi' = tasto tenuto
+        const val SCROLL_GRACE_MS = 330L    // senza ripetizioni per questo tempo = tasto lasciato
         const val DRAG_SEGMENT_MS = 30L
         const val HIDE_MS = 10_000L
         const val MAX_DELTA = 200f

@@ -8,7 +8,8 @@
 //           con un dito appoggiato sul touch = scroll a sinistra/destra,
 //           dito appoggiato + SELECT = dettatura (il testo va nel campo attivo),
 //           SELECT = click, SELECT doppio = app recenti, SELECT lungo = Home,
-//           SELECT 3 volte = accende/spegne l'inclinazione: il cursore si muove
+//           SELECT 3 volte = player musicale,
+//           dito + BACK = accende/spegne l'inclinazione: il cursore si muove
 //           inclinando il polso, come una pallina (fermo mentre tocchi lo schermo),
 //           BACK = "indietro" di Android, BACK tenuto premuto = esci dall'app
 //           (senza mandare "indietro" al telefono),
@@ -37,7 +38,7 @@
 
 typedef struct {
   char cmd[8];
-  char dir[6];
+  char dir[14];
   int16_t dx, dy;
 } Cmd;
 
@@ -77,8 +78,8 @@ enum { A_NONE, A_TAP, A_LONG, A_BACK, A_HOME, A_RECENTS, A_SUP, A_SDOWN, A_SLEFT
        A_PLAY, A_NEXT, A_PREV, A_VUP, A_VDOWN, A_PLAYER, A_COUNT };
 enum { K_UP, K_DOWN, K_F_UP, K_F_DOWN, K_SEL, K_SEL2, K_SEL3, K_SEL_HOLD, K_BACK, K_BACK2,
        K_TAP3, K_F_BACK, K_F_SEL, K_UPDOWN, K_COUNT };
-// Di base: Dito + Centrale = dettatura, 3 tocchi = niente (tre clic), SU+GIU = aiuto.
-#define DEFAULT_KEYS "ghijbfkedlaamn"
+// Di base: Dito + Centrale = dettatura, Dito + Indietro = tilt, 3 tocchi = niente (tre clic), SU+GIU = aiuto.
+#define DEFAULT_KEYS "ghijbfuedlakmn"
 #define PERSIST_KEYS 7
 static char s_keys[K_COUNT + 1] = DEFAULT_KEYS;
 static int key_action(int k) { return s_keys[k] - 'a'; }
@@ -89,23 +90,20 @@ static bool keys_valid(const char *s) {
 }
 static void keys_changed(void);
 
-// Gesti (vedi pinch.h). La scossa del polso apre e chiude il player; doppio e triplo pizzico
-// sono sperimentali e spenti di base. Dalle impostazioni arrivano 4 caratteri: sensibilità dei
-// pizzichi ('0' = spenti, '1' bassa, '2' normale, '3' alta), le azioni ('a' + azione) di doppio
-// e triplo pizzico, e la scossa ('0' spenta, '1' normale, '2' leggera, '3' decisa).
-enum { G_DOUBLE = 1, G_TRIPLE, G_SHAKE, G_LEN };
+// Gesti sperimentali, spenti di base (vedi pinch.h e light_changed). Dalle impostazioni arrivano
+// 4 caratteri: sensibilità dei pizzichi ('0' = gesti spenti, '1' bassa, '2' normale, '3' alta) e
+// le azioni ('a' + azione) di doppio pizzico, triplo pizzico e palmo sullo schermo.
+enum { G_DOUBLE = 1, G_TRIPLE, G_PALM, G_LEN };
 #define PERSIST_GEST 9    // 8 era usato dalle prove dei gesti
-static char s_gest[G_LEN + 1] = "0pq1";
+static char s_gest[G_LEN + 1] = "0aaa";
 static bool gest_valid(const char *s) {
   if (strlen(s) != G_LEN || s[0] < '0' || s[0] > '3') return false;
-  for (int i = 1; i < G_SHAKE; i++) if (s[i] < 'a' || s[i] >= 'a' + A_COUNT) return false;
-  return s[G_SHAKE] >= '0' && s[G_SHAKE] <= '3';
+  for (int i = 1; i < G_LEN; i++) if (s[i] < 'a' || s[i] >= 'a' + A_COUNT) return false;
+  return true;
 }
 static int gest_action(int g) { return s_gest[0] == '0' ? A_NONE : s_gest[g] - 'a'; }
 static bool pinch_on(void) { return gest_action(G_DOUBLE) != A_NONE || gest_action(G_TRIPLE) != A_NONE; }
-static bool shake_on(void) { return s_gest[G_SHAKE] != '0'; }
-// Forza (milli-g) e numero di strattoni. Leggera = basta un'andata e ritorno, ma più falsi.
-static const struct { int16_t th; uint8_t swings; } SHAKE_LEVEL[] = { { 0, 0 }, { 600, 3 }, { 700, 2 }, { 700, 4 } };
+static int palm_action(void) { return gest_action(G_PALM); }
 static int pinch_threshold(void) {
   static const int16_t th[] = { 0, 500, 350, 250 };
   return th[s_gest[0] - '0'];
@@ -118,6 +116,8 @@ static void player_feedback(int action);
 static void player_toggled(void);
 static void player_ask(void);
 static void player_track(const char *s);
+static void player_touch(const TouchEvent *e);
+static uint64_t now_ms(void);
 
 // Bluetooth veloce: il collegamento con il telefono non rallenta quando
 // l'orologio sta fermo, cosi' il cursore non parte piano. Consuma di piu',
@@ -234,7 +234,11 @@ static void do_action(int a, bool button);
 
 // Tasti e tocchi scuotono l'orologio proprio come un pizzico (giù e su): per
 // 0,4 secondi il riconoscimento ricomincia da capo.
-static void pinch_quiet(void) { pinch_mute(40); }
+static uint64_t s_lit_ms;   // ultima cosa che ha riacceso la luce: tasto, tocco (vedi light_changed)
+static void pinch_quiet(void) {
+  s_lit_ms = now_ms();
+  pinch_mute(40);
+}
 
 static void gesture(int action) {
   if (action == A_NONE || s_dictating || help_shown()) return;
@@ -243,19 +247,75 @@ static void gesture(int action) {
 }
 
 // Cursore del tilt fermo durante un gesto: dopo un colpetto (così il clic cade dove si
-// stava puntando), mentre si scuote il polso e mezzo secondo dopo la scossa.
+// stava puntando).
 static bool tilt_frozen(void) {
-  if (pinch_on() && s_p_freeze > 0) return true;
-  return shake_on() && (s_sh_n[0] || s_sh_n[1] || s_sh_n[2] || s_sh_rest > SHAKE_REST / 2);
+  return pinch_on() && s_p_freeze > 0;
+}
+
+// Palmo che accende il tilt: si aspetta che il polso si fermi (8 letture quasi uguali, 0,3 s;
+// al massimo 1,5 s), così il punto di partenza non cade a metà del movimento.
+
+#define ARM_STILL 8
+#define ARM_MAX 38
+#define ARM_NEAR 150          // milli-g, somma dei tre assi
+
+static bool s_arm;
+static int s_arm_n, s_arm_still;
+static AccelData s_arm_ref;
+
+static int32_t dist1(int32_t a, int32_t b) { return a > b ? a - b : b - a; }
+static bool arm_sample(const AccelData *d) {
+  s_arm_n++;
+  if (dist1(d->x, s_arm_ref.x) + dist1(d->y, s_arm_ref.y) + dist1(d->z, s_arm_ref.z) < ARM_NEAR) {
+    s_arm_still++;
+  } else {
+    s_arm_still = 0;
+    s_arm_ref = *d;
+  }
+  return s_arm_still >= ARM_STILL || s_arm_n >= ARM_MAX;
+}
+
+static void accel_update(void);
+static void touch_drop(void);
+
+static void palm_gesture(int a) {
+  if (a == A_NONE || s_dictating || help_shown()) return;
+  if (a == A_TILT && !s_tilt_on) {
+    if (s_player) return;
+    s_arm = true;
+    s_arm_n = s_arm_still = 0;
+    accel_update();
+    ui_flash();   // gesto sentito: il tilt parte a polso fermo
+  } else if (a == A_TILT || a == A_PLAYER) {
+    do_action(a, false);
+  } else {
+    gesture(a);
+  }
+}
+
+// Palmo sullo schermo. PebbleOS (dalla 4.48) lo riconosce e spegne la luce, ma alle app non lo
+// dice; dice però quando la luce si spegne. Da sola si spegne almeno 3 secondi dopo l'ultimo tasto
+// o tocco: se succede prima, è stato il palmo. Lo spegnimento arriva prima del "dito sollevato",
+// quindi si fa in tempo a scartare il tocco finto del palmo. Se la luce non si accende (molta luce
+// attorno, o spenta nelle impostazioni del Pebble) il gesto non si sente.
+#define PALM_MAX_MS 2500
+static void light_changed(bool on) {
+  const uint64_t t = now_ms();
+  if (on) {
+    s_lit_ms = t;
+  } else if (palm_action() != A_NONE && t - s_lit_ms < PALM_MAX_MS) {
+    touch_drop();
+    palm_gesture(palm_action());
+  }
 }
 
 static int s_accel_rate;   // letture al secondo, 0 = spento
 static bool s_accel_group; // letture a gruppi di 5
 
 static void gestures_feed(AccelData *data, uint32_t n) {
-  if (!pinch_on() && !shake_on()) return;
+  if (!pinch_on() && !s_arm) return;
   int pinches = 0;
-  bool shake = false;
+  bool still = false;
   for (uint32_t i = 0; i < n; i++) {
     const bool noise = data[i].did_vibrate || s_touching;
     if (noise) pinch_mute(20);
@@ -263,14 +323,13 @@ static void gestures_feed(AccelData *data, uint32_t n) {
       const int c = pinch_sample(data[i].x, data[i].y, data[i].z, pinch_threshold());
       if (c) pinches = c;
     }
-    static uint8_t skip;   // la scossa si legge a 25 Hz
-    if (shake_on() && (s_accel_rate == 25 || (++skip & 3) == 0) &&
-        shake_sample(data[i].x, data[i].y, data[i].z, SHAKE_LEVEL[s_gest[G_SHAKE] - '0'].th,
-                     SHAKE_LEVEL[s_gest[G_SHAKE] - '0'].swings) && !noise) shake = true;
+    static uint8_t skip;   // qui bastano 25 letture al secondo
+    if (s_arm && (s_accel_rate == 25 || (++skip & 3) == 0) && arm_sample(&data[i])) still = true;
   }
-  if (shake) {
-    pinch_mute(60);
-    if (!s_dictating && !help_shown()) player_set(!s_player);
+  if (still) {
+    s_arm = false;
+    if (!s_tilt_on && !s_player && !s_dictating && !help_shown()) do_action(A_TILT, false);
+    else accel_update();
   } else if (pinches) {
     gesture(gest_action(pinches == 3 ? G_TRIPLE : G_DOUBLE));
   }
@@ -316,25 +375,26 @@ static void tilt_step(void) {
 }
 
 // Accende l'accelerometro solo se serve: 100 letture al secondo per i pizzichi, 25 per
-// scossa e tilt. A gruppi di 5 (l'orologio si sveglia meno), tranne per il solo tilt.
+// il tilt. A gruppi di 5 (l'orologio si sveglia meno), tranne per il solo tilt.
 // Se è già giusto non si tocca niente: un pizzico può accendere il tilt mentre si stanno
 // ancora leggendo i suoi dati.
 static void accel_update(void) {
   const bool fast = pinch_on();
-  const int rate = fast ? 100 : (s_tilt_on || shake_on() ? 25 : 0);
+  const int rate = fast ? 100 : (s_tilt_on || s_arm ? 25 : 0);
   const bool group = fast || !s_tilt_on;
   if (rate == s_accel_rate && group == s_accel_group) return;
   if (s_accel_rate) accel_data_service_unsubscribe();
   s_accel_rate = rate;
   s_accel_group = group;
   if (!rate) return;
-  s_sh_rest = SHAKE_REST;
+
   pinch_mute(60);
   accel_data_service_subscribe(group ? 5 : 1, accel_handler);
   accel_service_set_sampling_rate(fast ? ACCEL_SAMPLING_100HZ : ACCEL_SAMPLING_25HZ);
 }
 
 static void tilt_set(bool on) {
+  s_arm = false;
   if (on == s_tilt_on) return;
   s_tilt_on = on;
   if (on) {
@@ -536,9 +596,26 @@ static void use_finger(void) {
   s_hold_ready = false;
 }
 
+// Il tocco in corso non vale più (era il palmo).
+static void player_touch_end(void);
+static void touch_drop(void) {
+  cancel_hold_timer();
+  if (s_player) player_touch_end();
+  if (s_dragging) enqueue("up", NULL);
+  s_touching = s_dragging = s_hold_ready = s_touch_used = false;
+  s_acc_dx = s_acc_dy = 0;
+  s_tap_count = 0;
+  pump();
+  anim_kick();
+}
+
 static void touch_handler(const TouchEvent *e, void *ctx) {
+  s_lit_ms = now_ms();
   if (e->type != TouchEvent_PositionUpdate) pinch_quiet();
-  if (s_player) return;   // il player si usa coi tasti, come quello di PebbleOS
+  if (s_player) {
+    player_touch(e);
+    return;
+  }
   switch (e->type) {
     case TouchEvent_Touchdown:
       if (help_shown()) {   // il touch non chiude l'aiuto: serve un tasto
@@ -810,8 +887,10 @@ static void keys_changed(void) {
 // Pagina coi controlli musicali, con gli stessi tasti del player di PebbleOS
 // (pebble/apps/normal/system/music.c): SU/GIU = brano precedente/successivo, tenuti =
 // volume; SELECT = i tre puntini, che per qualche secondo trasformano SU/GIU in volume e
-// SELECT in play/pausa; SELECT tenuto = play/pausa. BACK torna al mouse. Si apre e si
-// chiude con una scossa del polso (o con l'azione "player" data a un tasto).
+// SELECT in play/pausa; SELECT tenuto = play/pausa. BACK torna al mouse. Si apre con SELECT
+// 3 volte (o con l'azione "player" data a un altro tasto o gesto). Col touch: tocco sull'icona =
+// play/pausa, barra del tempo tenuta e trascinata = va in quel punto, freccia in alto o dito
+// trascinato verso il basso = torna al mouse.
 
 #define PLAYER_VOL_REPEAT_MS 400   // tempi del player di PebbleOS
 #define PLAYER_BAR_MS 2000         // durata dei tasti del volume dopo i puntini
@@ -832,6 +911,39 @@ static int s_tr_state, s_tr_pos, s_tr_dur;   // tempi in secondi, posizione -1 =
 static char s_tr_title[96], s_tr_artist[64];
 static uint64_t s_tr_t0;                     // quando è arrivata la posizione
 static AppTimer *s_ask_timer;
+static bool s_tr_seek;                       // il dispositivo sa andare a un punto del brano
+
+// Dito sul player.
+#define SEEK_HOLD_MS 200      // dito fermo sulla barra per questo tempo = barra presa
+#define SEEK_TOP 172          // da qui in giù il dito prende la barra
+#define SEEK_CANCEL_Y 140     // dito più in alto di così = si annulla
+#define SWIPE_MIN 45          // dito verso il basso di almeno tanto = torna al mouse
+#define TIME_X 10             // barra del tempo
+#define TIME_W 150
+enum { PT_NONE, PT_DOWN, PT_BAR, PT_SEEK };
+static int s_pt;
+static bool s_pt_moved, s_seek_off;
+static int16_t s_pt_x, s_pt_y, s_pt_lx, s_pt_ly;
+static uint64_t s_pt_ms, s_seek_until;
+static int s_seek_pos, s_seek_from;
+static AppTimer *s_pt_timer;
+
+// La barra presa sale sopra il dito, altrimenti il pallino resterebbe nascosto.
+#define LIFT_H 76             // di quanto sale
+#define LIFT_MS 170           // in quanto tempo
+static uint64_t s_lift_t0;
+static bool lift_moving(void) { return s_lift_t0 && now_ms() - s_lift_t0 < LIFT_MS + 60; }
+
+static void player_touch_end(void) {
+  if (s_pt_timer) { app_timer_cancel(s_pt_timer); s_pt_timer = NULL; }
+  const bool lifted = s_pt == PT_SEEK;
+  s_pt = PT_NONE;
+  if (lifted) {
+    s_lift_t0 = now_ms();
+    anim_kick();
+  }
+  redraw();
+}
 
 static void player_ask_cb(void *ctx) {
   s_ask_timer = NULL;
@@ -848,7 +960,10 @@ static void player_forget(void) {
   s_tr_state = TR_UNKNOWN;
   s_tr_pos = -1;
   s_tr_dur = 0;
+  s_tr_seek = false;
+  s_seek_until = 0;
   s_tr_title[0] = s_tr_artist[0] = '\0';
+  player_touch_end();
 }
 
 static const char *player_field(const char *s, char *out, size_t size) {
@@ -859,9 +974,12 @@ static const char *player_field(const char *s, char *out, size_t size) {
   out[n] = '\0';
   return e ? e + 1 : s + strlen(s);
 }
+static int player_pos(void);
 static void player_track(const char *s) {
   if (!s_player) return;
-  char num[12];
+  char num[12], was[sizeof(s_tr_title)];
+  strcpy(was, s_tr_title);
+  const int was_pos = player_pos();
   s = player_field(s, num, sizeof(num));
   s_tr_state = num[0] == '1' ? TR_PLAYING : num[0] == '2' ? TR_PAUSED : TR_UNKNOWN;
   s = player_field(s, num, sizeof(num));
@@ -869,8 +987,14 @@ static void player_track(const char *s) {
   s = player_field(s, num, sizeof(num));
   s_tr_dur = atoi(num);
   s = player_field(s, s_tr_title, sizeof(s_tr_title));
-  player_field(s, s_tr_artist, sizeof(s_tr_artist));
+  s = player_field(s, s_tr_artist, sizeof(s_tr_artist));
+  player_field(s, num, sizeof(num));
+  s_tr_seek = num[0] == '1' && s_tr_dur > 0 && s_tr_pos >= 0;
   s_tr_t0 = now_ms();
+  const bool same = strcmp(was, s_tr_title) == 0;
+  // Appena spostato il punto, può arrivare ancora la posizione di prima: si tiene quella scelta.
+  if (same && s_tr_t0 < s_seek_until && dist1(s_tr_pos, was_pos) > 3) s_tr_pos = was_pos;
+  if (s_pt == PT_SEEK && (!same || !s_tr_seek)) player_touch_end();
   redraw();
 }
 
@@ -968,6 +1092,87 @@ static void player_hold_end(ClickRecognizerRef r, void *ctx) {
 }
 static void player_back(ClickRecognizerRef r, void *ctx) { player_set(false); }
 
+static void player_seek_at(int16_t x, int16_t y) {
+  int32_t p = (int32_t)((int64_t)s_tr_dur * (x - TIME_X - 2) / (TIME_W - 4));
+  if (p > s_tr_dur - 1) p = s_tr_dur - 1;
+  s_seek_pos = p < 0 ? 0 : p;
+  s_seek_off = y < SEEK_CANCEL_Y;
+  redraw();
+}
+
+static void player_hold_cb(void *ctx) {
+  s_pt_timer = NULL;
+  if (s_pt != PT_BAR || !s_tr_seek) return;
+  s_pt = PT_SEEK;
+  s_seek_from = player_pos();
+  s_lift_t0 = now_ms();
+  anim_kick();
+  player_buzz();
+  player_seek_at(s_pt_lx, s_pt_ly);
+}
+
+static void player_seek_send(void) {
+  char dir[14];
+  snprintf(dir, sizeof(dir), "seek:%d", s_seek_pos);
+  enqueue("media", dir);
+  pump();
+  s_tr_pos = s_seek_pos;
+  s_tr_t0 = now_ms();
+  s_seek_until = s_tr_t0 + 1800;
+  // Dopo un attimo si richiede il punto vero: qualche app potrebbe non aver ubbidito.
+  if (s_ask_timer) app_timer_cancel(s_ask_timer);
+  s_ask_timer = app_timer_register(2000, player_ask_cb, NULL);
+}
+
+static void player_touch(const TouchEvent *e) {
+  if (e->type == TouchEvent_Touchdown) {
+    player_touch_end();
+    if (!ui_player_ready()) return;   // mentre scorre
+    s_pt_x = s_pt_lx = e->x;
+    s_pt_y = s_pt_ly = e->y;
+    s_pt_ms = now_ms();
+    s_pt_moved = false;
+    s_pt = PT_DOWN;
+    if (s_tr_seek && e->y >= SEEK_TOP && e->x < PBL_DISPLAY_WIDTH - 30) {
+      s_pt = PT_BAR;
+      s_pt_timer = app_timer_register(SEEK_HOLD_MS, player_hold_cb, NULL);
+    }
+    return;
+  }
+  if (s_pt == PT_NONE) return;   // il dito c'era già quando si è aperto il player
+  if (e->type == TouchEvent_PositionUpdate) {
+    s_pt_lx = e->x;
+    s_pt_ly = e->y;
+    if (s_pt == PT_SEEK) {
+      player_seek_at(e->x, e->y);
+    } else if (iabs(e->x - s_pt_x) + iabs(e->y - s_pt_y) > (s_pt == PT_BAR ? 14 : TAP_MAX_MOVE)) {
+      s_pt_moved = true;
+      if (s_pt_timer) { app_timer_cancel(s_pt_timer); s_pt_timer = NULL; }
+    }
+    return;
+  }
+  // Dito sollevato.
+  const int was = s_pt;
+  const int16_t dx = iabs(s_pt_lx - s_pt_x), dy = s_pt_ly - s_pt_y;
+  player_touch_end();
+  if (was == PT_SEEK) {
+    if (!s_seek_off) player_seek_send();
+    return;
+  }
+  if (s_pt_moved) {
+    if (dy >= SWIPE_MIN && dy > dx) player_set(false);
+    return;
+  }
+  if (now_ms() - s_pt_ms >= TAP_MAX_MS) return;
+  const int cx = (PBL_DISPLAY_WIDTH - 30) / 2, cy = s_tr_title[0] ? 63 : 108;
+  if (s_pt_y < 28 || (s_pt_x < 40 && s_pt_y < 80)) {
+    player_set(false);
+  } else if (iabs(s_pt_x - cx) <= 45 && iabs(s_pt_y - cy) <= 42) {
+    do_action(A_PLAY, true);
+    player_bar(PB_SKIP);
+  }
+}
+
 static void player_raw_clicks(void) {
   for (int b = BUTTON_ID_UP; b <= BUTTON_ID_DOWN; b++) window_raw_click_subscribe(b, select_raw, select_raw, NULL);
   window_single_click_subscribe(BUTTON_ID_BACK, player_back);
@@ -1011,6 +1216,8 @@ static void player_set(bool on) {
     tick_timer_service_unsubscribe();
     s_tilt_need_base = true;
   }
+  s_arm = false;
+  player_touch_end();
   s_pact = A_NONE;
   player_bar(PB_SKIP);
   s_player = on;
@@ -1038,6 +1245,17 @@ static void player_set(bool on) {
 #define BALL_MAX 26       // spostamento massimo della pallina dal centro del piatto
 #define SHEET_MS 400      // durata del foglio che si apre o si chiude (12 fotogrammi)
 #define TICK_MS 33        // passo delle animazioni
+#define SLIDE_TICK_MS 20  // passo mentre il player scorre
+// Il player scorre dentro dal basso e, all'uscita, torna giù. Ogni elemento parte con un piccolo
+// ritardo (millisecondi) e si muove per SLIDE_IN / SLIDE_OUT millisecondi.
+#define SLIDE_IN 330
+#define SLIDE_OUT 270
+#define SLIDE_BACK 700    // quanto supera la posizione prima di fermarsi (0 = niente, 1700 = molto)
+enum { P_CLOCK, P_ARROW, P_ICON, P_TITLE, P_TIME, P_BAR, P_COUNT };
+enum { M_TEXT, M_ICON, M_DEVICE, M_BAR, M_COUNT };
+static const int16_t P_DELAY[P_COUNT] = { 0, 110, 20, 50, 80, 0 };
+static const int16_t M_DELAY[M_COUNT] = { 0, 30, 60, 0 };
+static int s_oy_p[P_COUNT], s_oy_m[M_COUNT];   // spostamento verticale di ogni elemento
 #define BTN_N 8           // frecce della barra: 8 righe, larghe 16 px
 #define DOT_D 14          // pallino centrale: 14 px
 #define HELP_TOP 2        // spazio vuoto sopra le lettere GOTHIC_14 (per centrare l'aiuto)
@@ -1112,6 +1330,11 @@ static bool ball_update(void) {
 
 static uint8_t *s_snap;   // copia della schermata nuova durante il foglio (200x228 byte)
 
+static uint32_t sheet_ms(void) {
+  if (s_sheet != SHEET_PLAYER) return SHEET_MS;
+  return s_player ? SLIDE_IN + P_DELAY[P_ARROW] : SLIDE_OUT + M_DELAY[M_DEVICE];
+}
+
 static void sheet_done(void) {
   if (s_sheet == SHEET_MODE) s_shown_wifi = s_target_wifi;
   else if (s_sheet == SHEET_HELP_OPEN) s_help = true;
@@ -1136,7 +1359,7 @@ static void anim_tick(void *ctx) {
   bool dirty = false;
   if (s_sheet != SHEET_NONE) {
     dirty = true;
-    if (s_sheet_t0 && t - s_sheet_t0 >= SHEET_MS) sheet_done();
+    if (s_sheet_t0 && t - s_sheet_t0 >= sheet_ms()) sheet_done();
   }
   if (s_morph_on) {
     dirty = true;
@@ -1161,11 +1384,12 @@ static void anim_tick(void *ctx) {
       dirty = true;
     }
   }
+  if (s_player && lift_moving()) player = dirty = true;
   if (ball_update()) dirty = true;
   if (dirty) redraw();
   if (s_sheet != SHEET_NONE || s_morph_on || s_sent_on || s_flash_until || player ||
       (!s_player && (s_tilt_on || s_ball_x || s_ball_y))) {
-    s_anim_timer = app_timer_register(TICK_MS, anim_tick, NULL);
+    s_anim_timer = app_timer_register(s_sheet == SHEET_PLAYER ? SLIDE_TICK_MS : TICK_MS, anim_tick, NULL);
   }
 }
 
@@ -1212,9 +1436,13 @@ static void ui_mode_pressed(void) {
   ui_target_changed();
 }
 
-// Il player si apre e si chiude col foglio, come l'aiuto (non mentre se ne muove un altro).
+// Il player scorre dentro dal basso e torna giù (non mentre si muove un foglio).
 static bool ui_player_ready(void) { return s_sheet == SHEET_NONE && !s_help; }
-static void ui_player_changed(void) { sheet_start(SHEET_PLAYER); }
+static void ui_player_changed(void) {
+  s_sheet = SHEET_PLAYER;
+  s_sheet_t0 = 0;
+  anim_kick();
+}
 
 static void ui_sent(void) {
   if (!s_sent_seq) return;
@@ -1383,25 +1611,33 @@ static void draw_mic(GContext *ctx, int cx, int cy) {
   graphics_draw_line(ctx, GPoint(cx - 3, cy + 7), GPoint(cx + 3, cy + 7));
 }
 
-static void draw_bar(GContext *ctx, GRect b) {
-  const int w = b.size.w, h = b.size.h, cw = w - BAR_W;
+static void draw_bar_bg(GContext *ctx, GRect b) {
   graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, GRect(cw, 0, BAR_W, h), 0, GCornerNone);
+  graphics_fill_rect(ctx, GRect(b.size.w - BAR_W, 0, BAR_W, b.size.h), 0, GCornerNone);
+}
+
+static void draw_bar_icons(GContext *ctx, GRect b, int oy) {
+  const int cw = b.size.w - BAR_W;
   graphics_context_set_stroke_width(ctx, 1);   // il PDC del puntatore lascia lo spessore cambiato
   graphics_context_set_stroke_color(ctx, GColorWhite);
   graphics_context_set_fill_color(ctx, GColorWhite);
   const bool side = s_touching && !s_dragging;
   const int bx = cw + BAR_W / 2;
-  if (side && key_action(K_F_UP) == A_DICT) draw_mic(ctx, bx, Y_UP);
-  else draw_tri(ctx, bx, Y_UP, side ? 2 : 0, BTN_N);
-  if (side && key_action(K_F_SEL) == A_DICT) draw_mic(ctx, bx, Y_SEL);
-  else graphics_fill_rect(ctx, GRect(bx - DOT_D / 2, Y_SEL - DOT_D / 2, DOT_D, DOT_D), DOT_D / 2, GCornersAll);
-  if (side && key_action(K_F_DOWN) == A_DICT) draw_mic(ctx, bx, Y_DOWN);
-  else draw_tri(ctx, bx, Y_DOWN, side ? 3 : 1, BTN_N);
+  if (side && key_action(K_F_UP) == A_DICT) draw_mic(ctx, bx, Y_UP + oy);
+  else draw_tri(ctx, bx, Y_UP + oy, side ? 2 : 0, BTN_N);
+  if (side && key_action(K_F_SEL) == A_DICT) draw_mic(ctx, bx, Y_SEL + oy);
+  else graphics_fill_rect(ctx, GRect(bx - DOT_D / 2, Y_SEL + oy - DOT_D / 2, DOT_D, DOT_D), DOT_D / 2, GCornersAll);
+  if (side && key_action(K_F_DOWN) == A_DICT) draw_mic(ctx, bx, Y_DOWN + oy);
+  else draw_tri(ctx, bx, Y_DOWN + oy, side ? 3 : 1, BTN_N);
 }
 
-static void draw_main(GContext *ctx, GRect b, bool wifi) {
-  const int w = b.size.w, cw = w - BAR_W;
+static void draw_bar(GContext *ctx, GRect b) {
+  draw_bar_bg(ctx, b);
+  draw_bar_icons(ctx, b, 0);
+}
+
+// Sfondo del colore del dispositivo; sceglie anche il colore di scritte e icone.
+static void draw_bg(GContext *ctx, GRect b, bool wifi) {
   const GColor bg = all_ok() ? accent(wifi) : GColorLightGray;
   // Testi e icone piccole (il contorno del puntatore resta nero): il colore scelto, o (automatico) bianco
   // sugli sfondi scuri e nero sugli altri.
@@ -1409,19 +1645,26 @@ static void draw_main(GContext *ctx, GRect b, bool wifi) {
   s_fg = txt_byte ? (GColor){ .argb = txt_byte } : (lum(bg) < 9 ? GColorWhite : GColorBlack);
   graphics_context_set_fill_color(ctx, bg);
   graphics_fill_rect(ctx, b, 0, GCornerNone);
+}
 
-  draw_device(ctx, 18, Y_UP, wifi, fg_color());
-  draw_big_icon(ctx, cw / 2, ICON_CY);
+static void draw_main_items(GContext *ctx, GRect b, bool wifi) {
+  const int cw = b.size.w - BAR_W;
+  draw_device(ctx, 18, Y_UP + s_oy_m[M_DEVICE], wifi, fg_color());
+  draw_big_icon(ctx, cw / 2, ICON_CY + s_oy_m[M_ICON]);
 
   // Scritta di stato: la linea di base dell'ultima riga alla punta della freccia GIU.
   const char *txt = status_text(wifi);
   const int tw = cw - 12;
   const int one = text_h("A", FONT_KEY_GOTHIC_18_BOLD, tw), all = text_h(txt, FONT_KEY_GOTHIC_18_BOLD, tw);
-  const int tip = Y_DOWN - BTN_N / 2 + BTN_N - 1;
+  const int tip = Y_DOWN - BTN_N / 2 + BTN_N - 1 + s_oy_m[M_TEXT];
   graphics_context_set_text_color(ctx, fg_color());
   draw_text(ctx, txt, FONT_KEY_GOTHIC_18_BOLD, GRect(6, tip - STATUS_BASE - (all - one), tw, all + 4),
             GTextAlignmentCenter);
+}
 
+static void draw_main(GContext *ctx, GRect b, bool wifi) {
+  draw_bg(ctx, b, wifi);
+  draw_main_items(ctx, b, wifi);
   draw_bar(ctx, b);
 }
 
@@ -1482,22 +1725,20 @@ static void draw_vol(GContext *ctx, int cx, int cy, bool up) {
   if (up) graphics_fill_rect(ctx, GRect(cx + 5, cy - 4, 2, 8), 0, GCornerNone);
 }
 
-static void draw_player_bar(GContext *ctx, GRect b) {
+static void draw_player_bar_icons(GContext *ctx, GRect b, int oy) {
   const int cw = b.size.w - BAR_W, bx = cw + BAR_W / 2;
-  graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, GRect(cw, 0, BAR_W, b.size.h), 0, GCornerNone);
   graphics_context_set_stroke_width(ctx, 1);
   graphics_context_set_stroke_color(ctx, GColorWhite);
   graphics_context_set_fill_color(ctx, GColorWhite);
   if (s_pbar == PB_SKIP) {
-    draw_skip(ctx, bx, Y_UP, false);
-    if (s_tr_state == TR_PAUSED) draw_playpause(ctx, bx, Y_SEL);
-    else draw_dots(ctx, bx, Y_SEL);
-    draw_skip(ctx, bx, Y_DOWN, true);
+    draw_skip(ctx, bx, Y_UP + oy, false);
+    if (s_tr_state == TR_PAUSED) draw_playpause(ctx, bx, Y_SEL + oy);
+    else draw_dots(ctx, bx, Y_SEL + oy);
+    draw_skip(ctx, bx, Y_DOWN + oy, true);
   } else {
-    draw_vol(ctx, bx, Y_UP, true);
-    draw_playpause(ctx, bx, Y_SEL);
-    draw_vol(ctx, bx, Y_DOWN, false);
+    draw_vol(ctx, bx, Y_UP + oy, true);
+    draw_playpause(ctx, bx, Y_SEL + oy);
+    draw_vol(ctx, bx, Y_DOWN + oy, false);
   }
 }
 
@@ -1575,26 +1816,44 @@ static void draw_line(GContext *ctx, const char *s, const char *f, GRect r, GTex
   graphics_draw_text(ctx, s, font(f), r, GTextOverflowModeTrailingEllipsis, a, NULL);
 }
 
+static int slide_ease(int el, int delay, int dur);
+static int seek_lift(void) {
+  const uint64_t el = s_lift_t0 ? now_ms() - s_lift_t0 : LIFT_MS;
+  const int p = LIFT_H * slide_ease(el > LIFT_MS ? LIFT_MS : (int)el, 0, LIFT_MS) / 1000;
+  return s_pt == PT_SEEK ? p : LIFT_H - p;
+}
+
 // Titolo (al massimo due righe), artista, barra del tempo.
 static void draw_track(GContext *ctx, int cw) {
-  const int tw = cw - 12, pos = player_pos();
+  const int lift = seek_lift();
+  const bool seek = s_pt == PT_SEEK;
+  const int tw = cw - 12, pos = seek && !s_seek_off ? s_seek_pos : player_pos();
   const bool bar = pos >= 0 && s_tr_dur > 0;
   const char *const tf = FONT_KEY_GOTHIC_24_BOLD, *const af = FONT_KEY_GOTHIC_18;
   const int one = text_h("A", tf, tw), ah = s_tr_artist[0] ? text_h("A", af, tw) : 0;
   int th = text_h(s_tr_title, tf, tw);
   if (th > 2 * one) th = 2 * one;
   const int top = 100, h = (bar ? 184 : 216) - top;
-  const int y = top + (h - th - ah) / 2 - 3;
+  const int y = top + (h - th - ah) / 2 - 3 + s_oy_p[P_TITLE];
   graphics_context_set_text_color(ctx, fg_color());
-  draw_line(ctx, s_tr_title, tf, GRect(6, y, tw, th + 4), GTextAlignmentCenter);
-  if (ah) draw_line(ctx, s_tr_artist, af, GRect(6, y + th, tw, ah + 4), GTextAlignmentCenter);
+  if (lift < 8) {   // la barra sollevata prende il posto di titolo e artista
+    draw_line(ctx, s_tr_title, tf, GRect(6, y, tw, th + 4), GTextAlignmentCenter);
+    if (ah) draw_line(ctx, s_tr_artist, af, GRect(6, y + th, tw, ah + 4), GTextAlignmentCenter);
+  }
   if (!bar) return;
-  const int bw = cw - 20, by = 190;
+  const int bw = TIME_W, by = 190 + s_oy_p[P_TIME] - lift, big = seek ? 2 : 0;   // presa: barra più alta e pallino
   graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, GRect(10, by, bw, 10), 5, GCornersAll);
+  graphics_fill_rect(ctx, GRect(TIME_X, by - big, bw, 10 + 2 * big), 5 + big, GCornersAll);
   const int fw = (int)((int64_t)(bw - 4) * pos / s_tr_dur);
   graphics_context_set_fill_color(ctx, press_color());
-  if (fw > 0) graphics_fill_rect(ctx, GRect(12, by + 2, fw < 6 ? 6 : fw, 6), 3, GCornersAll);
+  if (fw > 0) graphics_fill_rect(ctx, GRect(TIME_X + 2, by + 2 - big, fw < 6 ? 6 : fw, 6 + 2 * big), 3 + big, GCornersAll);
+  if (seek) {
+    const GPoint knob = GPoint(TIME_X + 2 + fw, by + 5);
+    graphics_context_set_fill_color(ctx, GColorBlack);
+    graphics_fill_circle(ctx, knob, 11);
+    graphics_context_set_fill_color(ctx, GColorWhite);
+    graphics_fill_circle(ctx, knob, 7);
+  }
   char buf[12];
   player_time(buf, sizeof(buf), pos);
   draw_line(ctx, buf, FONT_KEY_GOTHIC_14_BOLD, GRect(10, by + 9, bw / 2, 18), GTextAlignmentLeft);
@@ -1602,24 +1861,49 @@ static void draw_track(GContext *ctx, int cw) {
   draw_line(ctx, buf, FONT_KEY_GOTHIC_14_BOLD, GRect(10 + bw / 2, by + 9, bw / 2, 18), GTextAlignmentRight);
 }
 
-static void draw_player(GContext *ctx, GRect b) {
-  const int w = b.size.w, cw = w - BAR_W;
-  const GColor bg = all_ok() ? accent(s_shown_wifi) : GColorLightGray;
-  const uint8_t txt_byte = (uint8_t)(s_colors >> 24);
-  s_fg = txt_byte ? (GColor){ .argb = txt_byte } : (lum(bg) < 9 ? GColorWhite : GColorBlack);
-  graphics_context_set_fill_color(ctx, bg);
-  graphics_fill_rect(ctx, b, 0, GCornerNone);
+// Barra presa: al posto dell'icona, il punto in cui si arriverà e di quanto ci si sposta.
+static void draw_seek(GContext *ctx, int cw) {
+  char buf[24];
+  const int pos = s_seek_off ? player_pos() : s_seek_pos;
+  player_time(buf, sizeof(buf), pos);
+  graphics_context_set_text_color(ctx, fg_color());
+  draw_line(ctx, buf, pos >= 3600 ? FONT_KEY_LECO_32_BOLD_NUMBERS : FONT_KEY_LECO_38_BOLD_NUMBERS,
+            GRect(0, 28, cw, 46), GTextAlignmentCenter);
+  if (s_seek_off) {
+    snprintf(buf, sizeof(buf), "%s", TR("Lascia: annulla", "Release: cancel"));
+  } else {
+    const int d = s_seek_pos - s_seek_from;
+    char t[12];
+    player_time(t, sizeof(t), d < 0 ? -d : d);
+    snprintf(buf, sizeof(buf), "%s%s", d < 0 ? "-" : "+", t);
+  }
+  draw_line(ctx, buf, FONT_KEY_GOTHIC_18_BOLD, GRect(0, 72, cw, 24), GTextAlignmentCenter);
+}
 
+// Freccia in su, al posto dell'icona del dispositivo: toccandola si torna al mouse.
+static void draw_up_arrow(GContext *ctx, int cx, int cy, GColor c) {
+  graphics_context_set_stroke_color(ctx, c);
+  graphics_context_set_stroke_width(ctx, 3);
+  graphics_draw_line(ctx, GPoint(cx, cy - 8), GPoint(cx, cy + 8));
+  graphics_draw_line(ctx, GPoint(cx, cy - 8), GPoint(cx - 7, cy - 1));
+  graphics_draw_line(ctx, GPoint(cx, cy - 8), GPoint(cx + 7, cy - 1));
+  graphics_context_set_stroke_width(ctx, 1);
+}
+
+static void draw_player_items(GContext *ctx, GRect b) {
+  const int cw = b.size.w - BAR_W;
   char clock[10];
   clock_copy_time_string(clock, sizeof(clock));
   graphics_context_set_text_color(ctx, fg_color());
-  draw_text(ctx, clock, FONT_KEY_GOTHIC_18_BOLD, GRect(0, 0, cw, 22), GTextAlignmentCenter);
-  draw_device(ctx, 18, Y_UP, s_shown_wifi, fg_color());
+  draw_text(ctx, clock, FONT_KEY_GOTHIC_18_BOLD, GRect(0, s_oy_p[P_CLOCK], cw, 22), GTextAlignmentCenter);
+  draw_up_arrow(ctx, 18, Y_UP + s_oy_p[P_ARROW], fg_color());
 
   const bool track = all_ok() && s_tr_title[0];
-  const int cy = track ? 63 : ICON_CY;   // col titolo l'icona sale
+  const int cy = (track ? 63 : ICON_CY) + s_oy_p[P_ICON];   // col titolo l'icona sale
   const bool vol = s_pact == A_VUP || s_pact == A_VDOWN;
-  if (vol) {
+  if (s_pt == PT_SEEK) {
+    draw_seek(ctx, cw);
+  } else if (vol) {
     draw_speaker(ctx, cw / 2, cy, s_pact == A_VUP, press_scale());
   } else {
     // Cambio brano: l'icona esce da un lato e rientra dall'altro.
@@ -1634,7 +1918,6 @@ static void draw_player(GContext *ctx, GRect b) {
     if (s_tr_state == TR_PAUSED) draw_pause(ctx, cw / 2 + off, cy, press_scale());
     else draw_play(ctx, cw / 2 + off, cy, press_scale());
   }
-  draw_player_bar(ctx, b);
   if (track) {
     draw_track(ctx, cw);
     return;
@@ -1643,10 +1926,50 @@ static void draw_player(GContext *ctx, GRect b) {
   const char *txt = !all_ok() ? status_text(s_shown_wifi) : s_pact == A_NONE ? TR("Player", "Music") : act_name(s_pact);
   const int tw = cw - 12;
   const int one = text_h("A", FONT_KEY_GOTHIC_18_BOLD, tw), all = text_h(txt, FONT_KEY_GOTHIC_18_BOLD, tw);
-  const int tip = Y_DOWN - BTN_N / 2 + BTN_N - 1;
+  const int tip = Y_DOWN - BTN_N / 2 + BTN_N - 1 + s_oy_p[P_TITLE];
   graphics_context_set_text_color(ctx, fg_color());
   draw_text(ctx, txt, FONT_KEY_GOTHIC_18_BOLD, GRect(6, tip - STATUS_BASE - (all - one), tw, all + 4),
             GTextAlignmentCenter);
+}
+
+static void draw_player(GContext *ctx, GRect b) {
+  draw_bg(ctx, b, s_shown_wifi);
+  draw_player_items(ctx, b);
+  draw_bar_bg(ctx, b);
+  draw_player_bar_icons(ctx, b, 0);
+}
+
+// Punto raggiunto da 0 a 1000: parte veloce, supera di poco l'arrivo e ci torna.
+static int slide_ease(int el, int delay, int dur) {
+  const int t = el - delay;
+  if (t <= 0) return 0;
+  if (t >= dur) return 1000;
+  const int u = t * 1000 / dur - 1000, u2 = u * u / 1000, u3 = u2 * u / 1000;
+  return 1000 + ((1000 + SLIDE_BACK) * u3 + SLIDE_BACK * u2) / 1000;
+}
+
+// Il mouse sta sopra e il player sotto, come su un foglio lungo: lo sfondo è lo stesso e
+// scorrono solo gli elementi. Quelli che escono vanno insieme, quelli che entrano sono sfalsati.
+static void draw_slide(GContext *ctx, GRect b, int el) {
+  const int h = b.size.h, dur = s_player ? SLIDE_IN : SLIDE_OUT, all = slide_ease(el, 0, dur);
+  for (int i = 0; i < P_COUNT; i++) {
+    s_oy_p[i] = s_player ? h - h * slide_ease(el, P_DELAY[i], dur) / 1000 : h * all / 1000;
+  }
+  for (int i = 0; i < M_COUNT; i++) {
+    s_oy_m[i] = s_player ? -h * all / 1000 : -h + h * slide_ease(el, M_DELAY[i], dur) / 1000;
+  }
+  draw_bg(ctx, b, s_shown_wifi);
+  if (all < 1000) {   // la schermata che esce
+    if (s_player) draw_main_items(ctx, b, s_shown_wifi);
+    else draw_player_items(ctx, b);
+  }
+  if (s_player) draw_player_items(ctx, b);
+  else draw_main_items(ctx, b, s_shown_wifi);
+  draw_bar_bg(ctx, b);
+  draw_player_bar_icons(ctx, b, s_oy_p[P_BAR]);
+  draw_bar_icons(ctx, b, s_oy_m[M_BAR]);
+  memset(s_oy_p, 0, sizeof(s_oy_p));
+  memset(s_oy_m, 0, sizeof(s_oy_m));
 }
 
 static void draw_screen(GContext *ctx, GRect b, int scr) {
@@ -1821,7 +2144,7 @@ static void help_build(void) {
   help_pair(TR("Dito + Indietro", "Finger + Back"), "", key_action(K_F_BACK), "", A_NONE);
   help_pair(TR("Dito + Centrale", "Finger + Middle"), "", key_action(K_F_SEL), "", A_NONE);
   help_row(TR("Indietro tenuto: esci", "Hold Back: exit"));
-  if (shake_on()) help_row(TR("Scuoti il polso: player musicale", "Shake your wrist: music controls"));
+  help_pair(TR("Palmo sullo schermo", "Palm on the screen"), "", palm_action(), "", A_NONE);
   if (key_action(K_UPDOWN) == A_HELP)
     help_row(TR("SU+GI\xc3\x99: aiuto \xc2\xb7 un tasto lo chiude", "UP+DOWN: help \xc2\xb7 any key closes"));
   else
@@ -1874,6 +2197,10 @@ static void canvas_update(Layer *layer, GContext *ctx) {
     return;
   }
   if (!s_sheet_t0) s_sheet_t0 = now_ms();
+  if (s_sheet == SHEET_PLAYER) {
+    draw_slide(ctx, b, (int)(now_ms() - s_sheet_t0));
+    return;
+  }
   int f = (int)((now_ms() - s_sheet_t0) * SHEET_FRAMES / SHEET_MS);
   if (f > SHEET_FRAMES - 1) f = SHEET_FRAMES - 1;
   if (s_sheet == SHEET_MODE) {
@@ -1881,8 +2208,6 @@ static void canvas_update(Layer *layer, GContext *ctx) {
     // (come l'aiuto), tornando al telefono si richiude.
     if (s_target_wifi) draw_sheet(ctx, b, f, SCR_WIFI, SCR_PHONE);
     else draw_sheet(ctx, b, SHEET_FRAMES - 1 - f, SCR_WIFI, SCR_PHONE);
-  } else if (s_sheet == SHEET_PLAYER) {
-    draw_sheet(ctx, b, s_player ? f : SHEET_FRAMES - 1 - f, SCR_PLAYER, main_scr);
   } else if (s_sheet == SHEET_HELP_OPEN) {
     draw_sheet(ctx, b, f, SCR_HELP, main_scr);
   } else {   // chiusura dell'aiuto: lo stesso foglio all'indietro
@@ -1937,9 +2262,11 @@ static void init(void) {
   });
   window_stack_push(s_window, true);
 
+
   s_touch_ok = touch_service_is_enabled();
   if (s_touch_ok) {
     touch_service_subscribe(touch_handler, NULL);
+    backlight_service_subscribe(light_changed);
   }
   redraw();
   accel_update();

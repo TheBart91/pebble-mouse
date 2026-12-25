@@ -24,13 +24,13 @@ var DEFAULTS = {
   col_text: 'auto',     // scritte e icone piccole: 'auto' = nero o bianco secondo lo sfondo
   vibe: 'on',           // vibrazione al cambio di dispositivo e di tilt
   // Azioni dei tasti: una lettera per posto (vedi KEY_SLOTS), 'a' + numero dell'azione (vedi ACTIONS)
-  keys: 'ghijbfkedlaamn',
-  shake: 'on',          // una scossa del polso apre e chiude il player: off, light, on (normale), hard
-  // Gesti (sperimentali): pizzichi pollice-indice, spenti di base
-  gest: 'off',
+  keys: 'ghijbfuedlakmn',
+  gest: 'off',          // gesti (sperimentali)
+  gpalm: 'a',           // palmo sullo schermo: niente finché non si sceglie
+  v: 5,                 // versione delle impostazioni salvate (vedi loadSettings)
   gsens: '2',           // sensibilità dei pizzichi: '1' bassa, '2' normale, '3' alta
-  gdouble: 'p',         // azioni, con le stesse lettere dei tasti: doppio pizzico = play/pausa,
-  gtriple: 'q'          // triplo pizzico = brano successivo
+  gdouble: 'b',         // azioni con le stesse lettere dei tasti: doppio pizzico = clic,
+  gtriple: 'c'          // triplo pizzico = pressione lunga
 };
 
 // Posti personalizzabili, nello stesso ordine dell'orologio (K_... in main.c).
@@ -49,15 +49,13 @@ function cleanAction(v, fallback) {
   return n >= 0 && n < ACTIONS.length ? String(v) : fallback;
 }
 
-// Quanto forte va scosso il polso (SHAKE_LEVEL in main.c).
-var SHAKE_CODE = { off: '0', on: '1', light: '2', hard: '3' };
-function cleanShake(v) { return SHAKE_CODE.hasOwnProperty(v) ? v : 'on'; }
 
-/** I gesti come li vuole l'orologio (vedi s_gest in main.c): sensibilità ('0' = spenti), due azioni, scossa. */
+/** I gesti come li vuole l'orologio (vedi s_gest in main.c): sensibilità ('0' = spenti) e tre azioni. */
 function gestString() {
-  var sens = settings.gest !== 'on' ? '0' : /^[1-3]$/.test(String(settings.gsens)) ? String(settings.gsens) : DEFAULTS.gsens;
+  if (settings.gest !== 'on') return '0aaa';
+  var sens = /^[1-3]$/.test(String(settings.gsens)) ? String(settings.gsens) : DEFAULTS.gsens;
   return sens + cleanAction(settings.gdouble, DEFAULTS.gdouble) + cleanAction(settings.gtriple, DEFAULTS.gtriple) +
-    SHAKE_CODE[cleanShake(settings.shake)];
+    cleanAction(settings.gpalm, DEFAULTS.gpalm);
 }
 
 // ------------------------------------------------------------------ lingue
@@ -123,12 +121,13 @@ var TEXTS = {
     'a.sup': 'Scroll up', 'a.sdown': 'Scroll down', 'a.sleft': 'Scroll left', 'a.sright': 'Scroll right',
     'a.tilt': 'Tilt on/off', 'a.mode': 'Switch device (phone / Wi-Fi)', 'a.dict': 'Dictation', 'a.help': 'Help on the watch', 'a.close': 'Close the app',
     'a.play': 'Play / pause', 'a.next': 'Next track', 'a.prev': 'Previous track', 'a.vup': 'Volume up', 'a.vdown': 'Volume down', 'a.player': 'Open the music player',
-    'p.player': 'Music player', 'p.shake': 'Shake your wrist to open and close it',
-    'p.shake.light': 'Light', 'p.shake.on': 'Normal', 'p.shake.hard': 'Firm',
-    'p.shake.hint': 'Light: one quick flick, but it may open by accident when you move your arm.',
-    'p.player.hint': 'Works like the Pebble music app: UP / DOWN = previous / next track, hold them for the volume. Middle = volume buttons, hold it for play / pause. Back returns to the mouse. If you turn the shake off, you can give &laquo;Open the music player&raquo; to a button. For the title and time, allow them in the Pebble Mouse app on the device.',
+    'p.player': 'Music player',
+    'p.player.hint': 'Opens with Middle 3 times, Back closes it. To see the title and time, allow them in the Pebble Mouse app on the device.',
     'p.gest': 'Gestures (experimental)',
-    'p.gest.hint': 'Pinch: quickly touch thumb and index finger together, 2 or 3 times, with the hand that wears the watch. It works only while Pebble Mouse is open and uses more watch battery. A bump on the table can sometimes be taken for a gesture.',
+    'p.gest.intro': 'They work while Pebble Mouse is open.',
+    'g.gpalm': 'Palm on the screen',
+    'p.palm.hint': 'With the backlight on, rest the palm of your other hand on the watch: the light goes off and the action starts. If the light is off, touch the screen first. It needs a recent PebbleOS (4.48 or later).',
+    'p.gest.hint': 'Pinch: quickly touch thumb and index finger together, 2 or 3 times, with the hand that wears the watch. It uses more watch battery. A bump on the table can sometimes be taken for a gesture.',
     'p.gest.sens': 'Pinch sensitivity', 'p.gest.sens.hint': 'If it misses pinches choose High, if it reacts by itself choose Low.',
     'p.gest.1': 'Low', 'p.gest.2': 'Normal', 'p.gest.3': 'High',
     'g.gdouble': 'Double pinch', 'g.gtriple': 'Triple pinch',
@@ -198,12 +197,13 @@ var TEXTS = {
     'a.sup': 'Scorri su', 'a.sdown': 'Scorri gi&ugrave;', 'a.sleft': 'Scorri a sinistra', 'a.sright': 'Scorri a destra',
     'a.tilt': 'Tilt acceso/spento', 'a.mode': 'Cambia dispositivo (telefono / Wi-Fi)', 'a.dict': 'Dettatura', 'a.help': 'Aiuto sull\'orologio', 'a.close': 'Chiudi l\'app',
     'a.play': 'Play / pausa', 'a.next': 'Brano successivo', 'a.prev': 'Brano precedente', 'a.vup': 'Alza il volume', 'a.vdown': 'Abbassa il volume', 'a.player': 'Apri il player musicale',
-    'p.player': 'Player musicale', 'p.shake': 'Scuoti il polso per aprirlo e chiuderlo',
-    'p.shake.light': 'Leggera', 'p.shake.on': 'Normale', 'p.shake.hard': 'Decisa',
-    'p.shake.hint': 'Leggera: basta un colpo di polso, ma pu&ograve; aprirsi per sbaglio quando muovi il braccio.',
-    'p.player.hint': 'Funziona come il player del Pebble: SU / GI&Ugrave; = brano precedente / successivo, tenuti cambiano il volume. Centrale = tasti del volume, tenuto &egrave; play / pausa. Indietro torna al mouse. Se spegni la scossa puoi dare &laquo;Apri il player musicale&raquo; a un tasto. Per vedere titolo e tempo, consentili nell\'app Pebble Mouse del dispositivo.',
+    'p.player': 'Player musicale',
+    'p.player.hint': 'Si apre con Centrale 3 volte, si chiude con Indietro. Per vedere titolo e tempo, consentili nell\'app Pebble Mouse del dispositivo.',
     'p.gest': 'Gesti (sperimentali)',
-    'p.gest.hint': "Pizzico: tocca veloce pollice e indice, 2 o 3 volte, con la mano che porta l'orologio. Funziona solo con Pebble Mouse aperta e consuma pi&ugrave; batteria dell'orologio. Un colpo sul tavolo a volte pu&ograve; sembrare un gesto.",
+    'p.gest.intro': 'Funzionano con Pebble Mouse aperta.',
+    'g.gpalm': 'Palmo sullo schermo',
+    'p.palm.hint': 'Con la luce accesa, appoggia il palmo dell\'altra mano sull\'orologio: la luce si spegne e parte l\'azione. Se la luce &egrave; spenta, tocca prima lo schermo. Serve un PebbleOS recente (dalla 4.48).',
+    'p.gest.hint': "Pizzico: tocca veloce pollice e indice, 2 o 3 volte, con la mano che porta l'orologio. Consuma pi&ugrave; batteria dell'orologio. Un colpo sul tavolo a volte pu&ograve; sembrare un gesto.",
     'p.gest.sens': 'Sensibilit&agrave; dei pizzichi', 'p.gest.sens.hint': 'Se perde dei pizzichi scegli Alta, se parte da solo scegli Bassa.',
     'p.gest.1': 'Bassa', 'p.gest.2': 'Normale', 'p.gest.3': 'Alta',
     'g.gdouble': 'Doppio pizzico', 'g.gtriple': 'Triplo pizzico',
@@ -253,6 +253,17 @@ function loadSettings() {
   try { s = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch (e) { s = {}; }
   var out = {};
   for (var k in DEFAULTS) out[k] = (s[k] !== undefined && s[k] !== null) ? s[k] : DEFAULTS[k];
+  // Fino alla 1.3.0 Centrale 3 volte era il tilt: chi aveva i tasti predefiniti passa a quelli nuovi.
+  if (!(s.v >= 4) && (s.keys === 'ghijbfkedlaamn' || s.keys === 'ghijbfuedlaamn')) out.keys = DEFAULTS.keys;
+  // Prima l'interruttore valeva solo per i pizzichi, che ora si spengono anche uno per uno.
+  // Dalla versione 5 i predefiniti sono clic, pressione lunga e niente: valgono per chi teneva i gesti
+  // spenti o aveva i predefiniti della 4.
+  if (!(s.v >= 5) && (s.gest !== 'on' || '' + s.gdouble + s.gtriple + s.gpalm === 'aak')) {
+    out.gdouble = DEFAULTS.gdouble;
+    out.gtriple = DEFAULTS.gtriple;
+    out.gpalm = DEFAULTS.gpalm;
+  }
+  out.v = DEFAULTS.v;
   return out;
 }
 
@@ -375,19 +386,14 @@ function configPage() {
     KEY_SLOTS.map(function (k, i) { return actionSelect('key' + i, T('k.' + k)); }).join('') +
     '<div class="hint">' + T('p.keys.hint') + ' ' + T('p.media.hint') + '</div>' +
     '</div></div>' +
-    '<div class="card"><h2>' + T('p.player') + '</h2><label>' + T('p.shake') + '</label><div class="modes">' +
-    '<label><input type="radio" name="shake" value="off">' + T('p.vibe.off') + '</label>' +
-    '<label><input type="radio" name="shake" value="light">' + T('p.shake.light') + '</label>' +
-    '<label><input type="radio" name="shake" value="on">' + T('p.shake.on') + '</label>' +
-    '<label><input type="radio" name="shake" value="hard">' + T('p.shake.hard') + '</label></div>' +
-    '<div class="hint">' + T('p.shake.hint') + '</div>' +
-    '<div class="hint">' + T('p.player.hint') + '</div></div>' +
+    '<div class="card"><h2>' + T('p.player') + '</h2><div class="hint">' + T('p.player.hint') + '</div></div>' +
     '<div class="card"><h2>' + T('p.gest') + '</h2><div class="modes">' +
     '<label><input type="radio" name="gest" value="off">' + T('p.vibe.off') + '</label>' +
     '<label><input type="radio" name="gest" value="on">' + T('p.vibe.on') + '</label></div>' +
-    '<div class="box" id="gestbox"><div class="hint">' + T('p.gest.hint') + '</div>' +
+    '<div class="box" id="gestbox"><div class="hint">' + T('p.gest.intro') + '</div>' +
+    actionSelect('gpalm', T('g.gpalm')) + '<div class="hint">' + T('p.palm.hint') + '</div>' +
     ['gdouble', 'gtriple'].map(function (g) { return actionSelect(g, T('g.' + g)); }).join('') +
-    '<div class="hint">' + T('p.media.hint') + '</div>' +
+    '<div class="hint">' + T('p.gest.hint') + '</div>' +
     '<label for="gsens">' + T('p.gest.sens') + '</label><select id="gsens">' +
     ['1', '2', '3'].map(function (n) { return '<option value="' + n + '">' + T('p.gest.' + n) + '</option>'; }).join('') + '</select>' +
     '<div class="hint">' + T('p.gest.sens.hint') + '</div></div></div>' +
@@ -416,10 +422,10 @@ function configPage() {
     'if(n=="keymode")$("keybox").className=val(n)=="custom"?"box":"box hidden";' +
     'if(n=="gest")$("gestbox").className=val(n)=="on"?"box":"box hidden";' +
     'if(n=="colmode")$("colbox").className=val(n)=="custom"?"box":"box hidden"}' +
-    'var start={shake:{off:1,light:1,hard:1}[s.shake]?s.shake:"on",gest:s.gest=="on"?"on":"off",mode:s.mode=="remote"?"remote":"local",fast:s.fast=="off"?"off":"on",vibe:s.vibe=="off"?"off":"on",lang:s.lang=="en"||s.lang=="it"?s.lang:"auto",' +
+    'var start={gest:s.gest=="on"?"on":"off",mode:s.mode=="remote"?"remote":"local",fast:s.fast=="off"?"off":"on",vibe:s.vibe=="off"?"off":"on",lang:s.lang=="en"||s.lang=="it"?s.lang:"auto",' +
     'keymode:s.keys=="' + DEFAULTS.keys + '"?"def":"custom",' +
     'colmode:s.col_phone=="' + DEFAULTS.col_phone + '"&&s.col_wifi=="' + DEFAULTS.col_wifi + '"&&s.col_press=="' + DEFAULTS.col_press + '"&&s.col_text=="' + DEFAULTS.col_text + '"?"def":"custom"};' +
-    '["mode","fast","vibe","lang","shake","gest","keymode","colmode"].forEach(function(n){' +
+    '["mode","fast","vibe","lang","gest","keymode","colmode"].forEach(function(n){' +
     'document.querySelector("input[name="+n+"][value="+start[n]+"]").checked=true;' +
     'Array.prototype.forEach.call(document.querySelectorAll("input[name="+n+"]"),function(r){r.onchange=function(){paint(n)}});paint(n)});' +
     // Selettori colore: un riquadro col colore scelto; toccandolo si apre la griglia dei 64 colori.
@@ -440,10 +446,10 @@ function configPage() {
     'var NK=' + KEY_SLOTS.length + ',DK="' + DEFAULTS.keys + '";' +
     'function kset(v){for(var i=0;i<NK;i++)$("key"+i).value=v.charAt(i)}kset(s.keys);' +
     'function kget(){var v="";for(var i=0;i<NK;i++)v+=$("key"+i).value;return v}' +
-    'var GF=["gsens","gdouble","gtriple"];GF.forEach(function(f){$(f).value=s[f]});' +
+    'var GF=["gsens","gdouble","gtriple","gpalm"];GF.forEach(function(f){$(f).value=s[f]});' +
     'function done(d){location.href="pebblejs://close#"+(d?encodeURIComponent(JSON.stringify(d)):"")}' +
     '$("cancel").onclick=function(){done(null)};' +
-    '$("save").onclick=function(){var d={mode:val("mode"),fast:val("fast"),vibe:val("vibe"),keys:kget(),lang:val("lang"),col_phone:s.col_phone,col_wifi:s.col_wifi,col_press:s.col_press,col_text:s.col_text};fields.forEach(function(f){d[f]=$(f).value.trim()});d.gest=val("gest");d.shake=val("shake");GF.forEach(function(f){d[f]=$(f).value});' +
+    '$("save").onclick=function(){var d={mode:val("mode"),fast:val("fast"),vibe:val("vibe"),keys:kget(),lang:val("lang"),col_phone:s.col_phone,col_wifi:s.col_wifi,col_press:s.col_press,col_text:s.col_text};fields.forEach(function(f){d[f]=$(f).value.trim()});d.gest=val("gest");GF.forEach(function(f){d[f]=$(f).value});' +
     'if(val("keymode")=="def")d.keys=DK;' +
     'if(val("colmode")=="def")["phone","wifi","press","text"].forEach(function(k){d["col_"+k]=DEF[k]});' +
     'if(d.mode=="remote"&&!/^[A-Za-z0-9.:\\-]+$/.test(d.remoteHost)){$("err").textContent=M.ip;return}' +
@@ -478,11 +484,12 @@ Pebble.addEventListener('webviewclosed', function (e) {
     col_text: cleanColor(d.col_text, DEFAULTS.col_text),
     vibe: d.vibe === 'off' ? 'off' : 'on',
     keys: cleanKeys(d.keys),
-    gest: d.gest === 'on' ? 'on' : 'off',
+    gpalm: cleanAction(d.gpalm, DEFAULTS.gpalm),
     gsens: /^[1-3]$/.test(String(d.gsens)) ? String(d.gsens) : DEFAULTS.gsens,
     gdouble: cleanAction(d.gdouble, DEFAULTS.gdouble),
     gtriple: cleanAction(d.gtriple, DEFAULTS.gtriple),
-    shake: cleanShake(d.shake)
+    gest: d.gest === 'on' ? 'on' : 'off',
+    v: DEFAULTS.v
   };
   saveSettings();
   log('impostazioni salvate: modalita ' + settings.mode + (settings.mode === 'remote' ? ' ' + settings.remoteHost + ':' + settings.remotePort : ''));
@@ -559,14 +566,14 @@ function sendTrack(m) {
   rawAt = Date.now();
   var st = m.st === 1 || m.st === 2 ? m.st : 0;
   var num = function (v, min) { v = Math.round(Number(v)); return v >= min && v < 360000 ? v : min; };
-  var t = { st: st, pos: num(m.pos, -1), dur: num(m.dur, 0), text: cutText(m.title, 88) + '\n' + cutText(m.artist, 56), at: Date.now() };
+  var t = { st: st, pos: num(m.pos, -1), dur: num(m.dur, 0), seek: m.seek === 1 ? 1 : 0, text: cutText(m.title, 88) + '\n' + cutText(m.artist, 56), at: Date.now() };
   var l = lastTrack;
-  if (l && l.st === t.st && l.dur === t.dur && l.text === t.text) {
+  if (l && l.st === t.st && l.dur === t.dur && l.seek === t.seek && l.text === t.text) {
     var expected = l.pos + (l.st === 1 && l.pos >= 0 ? (t.at - l.at) / 1000 : 0);
     if ((l.pos < 0 && t.pos < 0) || (l.pos >= 0 && t.pos >= 0 && Math.abs(expected - t.pos) <= 2)) return;
   }
   lastTrack = t;
-  trackOut = { track: [t.st, t.pos, t.dur, t.text].join('\n') };
+  trackOut = { track: [t.st, t.pos, t.dur, t.text, t.seek].join('\n') };
   flushStatus();
 }
 

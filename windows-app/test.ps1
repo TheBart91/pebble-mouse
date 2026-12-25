@@ -58,9 +58,11 @@ try {
   Test-Cmd 'volume su' '"t":"media","a":"vup"' 'keys 175'
   Test-Cmd 'volume giu' '"t":"media","a":"vdown"' 'keys 174'
   Test-Cmd 'media sconosciuto' '"t":"media","a":"boh"' ''
+  Test-Cmd 'punto del brano' '"t":"media","a":"seek:115"' 'seek 115'
+  Test-Cmd 'punto non valido' '"t":"media","a":"seek:-5"' ''
   $script:n++; Send-Packet $c "{`"t`":`"player`",`"a`":`"on`",`"k`":`"$k`",`"n`":$($script:n)}"
   Test-Equal 'conferma player' (Read-Packet $c) "{`"t`":`"ack`",`"n`":$($script:n)}"
-  Test-Equal 'brano in riproduzione' (Read-Packet $c) '{"t":"track","st":1,"pos":75,"dur":245,"title":"Prova","artist":"Artista"}'
+  Test-Equal 'brano in riproduzione' (Read-Packet $c) '{"t":"track","st":1,"pos":75,"dur":245,"seek":1,"title":"Prova","artist":"Artista"}'
   Test-Cmd 'player chiuso' '"t":"player","a":"off"' ''
   $e = [char]0xE8
   Test-Cmd 'testo' "`"t`":`"text`",`"s`":`"perch$e no?\ninvio`"" "type [perch$e no? invio]"

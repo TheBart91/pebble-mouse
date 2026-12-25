@@ -14,8 +14,8 @@ android {
         // Android 11+: S25+ e Tab S9 Ultra sono ben oltre.
         minSdk = 30
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.3.0"
     }
 
     // Firma della versione di rilascio: i dati stanno fuori dal progetto (mai su git),

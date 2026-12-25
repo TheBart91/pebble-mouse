@@ -40,7 +40,7 @@ Codici di chiusura:
 | `{"t":"back"}` | tasto "indietro" di Android |
 | `{"t":"home"}` | schermata Home |
 | `{"t":"recents"}` | app recenti |
-| `{"t":"media","a":"play"}` | tasti multimediali: `play` (play/pausa), `next`, `prev` (brano successivo, precedente), `vup`, `vdown` (volume). Da Android 1.2.0 e Windows 1.1.0; le versioni prima lo ignorano |
+| `{"t":"media","a":"play"}` | tasti multimediali: `play` (play/pausa), `next`, `prev` (brano successivo, precedente), `vup`, `vdown` (volume). Da Android 1.2.0 e Windows 1.1.0; le versioni prima lo ignorano. `seek:115` = vai al secondo 115 del brano (da Android 1.3.0 e Windows 1.2.0), solo se `track` ha detto `seek` 1 |
 | `{"t":"text","s":"ciao a tutti"}` | scrive il testo nel punto del cursore come farebbe la tastiera (Android 13+; dopo l'eventuale selezione, con uno spazio davanti se serve). Se non c'è un campo con la tastiera attiva prova a scrivere nel campo con il focus, poi appunti + incolla. Senza un campo attivo il testo resta solo negli appunti. Max 1000 caratteri. |
 | `{"t":"player","a":"on"}` | player aperto sull'orologio (`off` = chiuso): il dispositivo comincia a mandare `track`. L'orologio ripete `on` ogni 30 s, dopo 75 s senza il dispositivo smette |
 | `{"t":"ping"}` | il server risponde `{"t":"pong"}` (per misurare la latenza e tenere viva la connessione) |
@@ -57,7 +57,7 @@ Note:
 | `{"t":"ok"}` | PIN accettato (anche in risposta a un nuovo `hello`) |
 | `{"t":"err","msg":"pin"}` | PIN errato, segue la chiusura 4001 |
 | `{"t":"pong"}` | risposta a `ping` |
-| `{"t":"track","st":1,"pos":75,"dur":245,"title":"...","artist":"..."}` | brano in riproduzione, solo dopo `player on`: `st` 0 = non si sa, 1 = in riproduzione, 2 = in pausa; tempi in secondi, `pos` -1 = non si sa. A ogni cambio e comunque ogni 5 s. Vale anche in UDP (senza conferma). All'orologio il JS lo manda nella chiave `track` come `stato\nposizione\ndurata\ntitolo\nartista` |
+| `{"t":"track","st":1,"pos":75,"dur":245,"seek":1,"title":"...","artist":"..."}` | brano in riproduzione, solo dopo `player on`: `st` 0 = non si sa, 1 = in riproduzione, 2 = in pausa; tempi in secondi, `pos` -1 = non si sa; `seek` 1 = ci si può spostare nel brano (manca nelle versioni prima = no). A ogni cambio e comunque ogni 5 s. Vale anche in UDP (senza conferma). All'orologio il JS lo manda nella chiave `track` come `stato\nposizione\ndurata\ntitolo\nartista\nseek` |
 
 ## Esperimento: UDP e ricezione diretta (ramo `esperimento-udp`)
 

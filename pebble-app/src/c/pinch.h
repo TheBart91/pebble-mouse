@@ -1,5 +1,4 @@
-// Riconoscimento di doppio e triplo pizzico (pollice e indice) e della scossa del
-// polso dall'accelerometro a 100 Hz.
+// Riconoscimento di doppio e triplo pizzico (pollice e indice) dall'accelerometro a 100 Hz.
 //
 // Ogni pizzico fa arrivare al polso un colpetto di pochi centesimi di secondo.
 // Si guarda la "seconda differenza" dell'accelerazione, che sente i colpetti e
@@ -97,32 +96,3 @@ static int32_t pinch_sample(int32_t x, int32_t y, int32_t z, int32_t th) {
   return count;
 }
 
-// Scossa: su uno stesso asse, [swings] strattoni oltre [th] milli-g in versi alternati, uno
-// entro SHAKE_GAP campioni dall'altro. L'inclinazione lenta viene tolta con una media.
-// Bastano 25 campioni al secondo (a 100 Hz se ne passa uno ogni 4): consuma meno.
-
-#define SHAKE_GAP 6
-#define SHAKE_REST 25        // pausa dopo una scossa riconosciuta (1 secondo)
-
-static int32_t s_sh_avg[3], s_sh_dir[3], s_sh_n[3], s_sh_age[3];
-static int32_t s_sh_rest;
-
-static bool shake_axis(int32_t k, int32_t v, int32_t th, int32_t swings) {
-  s_sh_avg[k] += v - s_sh_avg[k] / 8;            // media x 8
-  int32_t d = v - s_sh_avg[k] / 8;
-  int32_t dir = d > th ? 1 : (d < -th ? -1 : 0);
-  if (++s_sh_age[k] > SHAKE_GAP) { s_sh_n[k] = 0; s_sh_dir[k] = 0; }
-  if (dir != 0) {
-    if (dir != s_sh_dir[k]) { s_sh_dir[k] = dir; s_sh_n[k]++; }
-    s_sh_age[k] = 0;
-  }
-  return s_sh_n[k] >= swings;
-}
-
-static bool shake_sample(int32_t x, int32_t y, int32_t z, int32_t th, int32_t swings) {
-  bool hx = shake_axis(0, x, th, swings), hy = shake_axis(1, y, th, swings), hz = shake_axis(2, z, th, swings);
-  if (s_sh_rest > 0) { s_sh_rest--; return false; }
-  if (!hx && !hy && !hz) return false;
-  s_sh_rest = SHAKE_REST;
-  return true;
-}

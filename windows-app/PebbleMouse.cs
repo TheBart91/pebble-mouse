@@ -25,8 +25,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Pebble Mouse")]
 [assembly: AssemblyProduct("Pebble Mouse")]
 [assembly: AssemblyCompany("TheBart91")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace PebbleMouse
 {
@@ -42,7 +42,7 @@ namespace PebbleMouse
                 var cfg = new Settings(args[1]);
                 var srv = new Server(cfg, new Actions(cfg, new LogOutput(args[2])), IPAddress.Loopback);
                 srv.Track = () => new Dictionary<string, object> {
-                    { "t", "track" }, { "st", 1 }, { "pos", 75 }, { "dur", 245 }, { "title", "Prova" }, { "artist", "Artista" } };
+                    { "t", "track" }, { "st", 1 }, { "pos", 75 }, { "dur", 245 }, { "seek", 1 }, { "title", "Prova" }, { "artist", "Artista" } };
                 srv.Run();
                 return srv.Error == null ? 0 : 1;
             }
@@ -426,6 +426,17 @@ namespace PebbleMouse
             return None;
         }
 
+        /// <summary>Va al secondo indicato del brano (barra del tempo trascinata sull'orologio).</summary>
+        public static void Seek(int sec)
+        {
+            if (missing) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { Smtc.Seek(sec); }
+                catch (Exception) { }   // il player si è appena chiuso, o non risponde
+            });
+        }
+
         /// <summary>In una classe a parte: sui Windows senza questi componenti l'errore arriva qui e non all'avvio.</summary>
         static class Smtc
         {
@@ -441,15 +452,32 @@ namespace PebbleMouse
                 return op.GetResults();
             }
 
+            static GlobalSystemMediaTransportControlsSession Current()
+            {
+                if (manager == null) manager = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+                return manager.GetCurrentSession();
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static void Seek(int sec)
+            {
+                GlobalSystemMediaTransportControlsSession s = Current();
+                if (s == null) return;
+                var tl = s.GetTimelineProperties();
+                TimeSpan t = tl.StartTime + TimeSpan.FromSeconds(Math.Max(0, sec));
+                if (tl.EndTime <= tl.StartTime || !s.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled) return;
+                Wait(s.TryChangePlaybackPositionAsync((t > tl.EndTime ? tl.EndTime : t).Ticks));
+            }
+
             [MethodImpl(MethodImplOptions.NoInlining)]
             public static Dictionary<string, object> Get()
             {
-                if (manager == null) manager = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
-                GlobalSystemMediaTransportControlsSession s = manager.GetCurrentSession();
+                GlobalSystemMediaTransportControlsSession s = Current();
                 if (s == null) return null;
                 var m = Wait(s.TryGetMediaPropertiesAsync());
                 var tl = s.GetTimelineProperties();
-                var st = s.GetPlaybackInfo().PlaybackStatus;
+                var info = s.GetPlaybackInfo();
+                var st = info.PlaybackStatus;
                 bool playing = st == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
                 double dur = Math.Max(0, (tl.EndTime - tl.StartTime).TotalSeconds), pos = (tl.Position - tl.StartTime).TotalSeconds;
                 if (dur > 0)
@@ -462,6 +490,7 @@ namespace PebbleMouse
                 else pos = -1;
                 return new Dictionary<string, object> {
                     { "t", "track" }, { "st", playing ? 1 : 2 }, { "pos", (int)pos }, { "dur", (int)dur },
+                    { "seek", dur > 0 && info.Controls.IsPlaybackPositionEnabled ? 1 : 0 },
                     { "title", Cut(m.Title) }, { "artist", Cut(string.IsNullOrEmpty(m.Artist) ? m.AlbumArtist : m.Artist) } };
             }
 
@@ -566,6 +595,11 @@ namespace PebbleMouse
             else if (a == "prev") output.Keys(0xB1);
             else if (a == "vup") output.Keys(0xAF);
             else if (a == "vdown") output.Keys(0xAE);
+            else if (a.StartsWith("seek:", StringComparison.Ordinal))
+            {
+                int sec;
+                if (int.TryParse(a.Substring(5), NumberStyles.None, CultureInfo.InvariantCulture, out sec)) output.Seek(sec);
+            }
         }
 
         public void Text(string s)
@@ -591,6 +625,7 @@ namespace PebbleMouse
         void Wheel(int notches, bool horizontal);
         void Keys(params ushort[] vk);
         void Type(string s);
+        void Seek(int sec);
     }
 
     /// <summary>Per le prove: scrive le azioni in un file.</summary>
@@ -605,6 +640,7 @@ namespace PebbleMouse
         public void Wheel(int n, bool h) { Log((h ? "hwheel " : "wheel ") + n); }
         public void Keys(params ushort[] vk) { Log("keys " + string.Join("+", vk)); }
         public void Type(string s) { Log("type [" + s + "]"); }
+        public void Seek(int sec) { Log("seek " + sec); }
     }
 
     /// <summary>Mouse e tastiera veri, con SendInput.</summary>
@@ -613,6 +649,8 @@ namespace PebbleMouse
         public float Density { get; private set; }
 
         public WindowsOutput(float density) { Density = density; }
+
+        public void Seek(int sec) { NowPlaying.Seek(sec); }
 
         static void Send(params Native.INPUT[] inputs)
         {

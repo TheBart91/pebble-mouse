@@ -20,7 +20,8 @@ class TrackAccessService : NotificationListenerService()
 
 /**
  * Brano in riproduzione per la pagina player dell'orologio: {"t":"track","st":1,"pos":75,"dur":245,
- * "title":"...","artist":"..."} con st = 0 sconosciuto, 1 in riproduzione, 2 in pausa (tempi in secondi).
+ * "seek":1,"title":"...","artist":"..."} con st = 0 sconosciuto, 1 in riproduzione, 2 in pausa (tempi in
+ * secondi), seek = 1 se ci si può spostare nel brano.
  *
  * Ascolta la musica solo mentre qualcuno ha il player aperto: chi è interessato rinnova
  * l'iscrizione ogni 30 secondi, altrimenti dopo [EXPIRY_MS] scade. Tutto sul thread principale.
@@ -121,6 +122,18 @@ object NowPlaying {
             ?.ifEmpty { null }?.any { isPlaying(it.playbackState) }
     } catch (_: SecurityException) { null }
 
+    /** L'app che suona permette di spostarsi nel brano (una radio in diretta no). */
+    private fun canSeek(): Boolean =
+        ((controller?.playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L
+
+    /** Va al secondo [sec] del brano mostrato sull'orologio. */
+    fun seek(sec: Long) {
+        val c = controller ?: return
+        val dur = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        if (dur <= 0 || !canSeek()) return
+        c.transportControls.seekTo((sec * 1000).coerceIn(0L, dur))
+    }
+
     private fun emit() {
         if (!running) return
         val c = app ?: return
@@ -147,6 +160,7 @@ object NowPlaying {
         return j.put("st", if (s == null) 0 else if (playing) 1 else 2)
             .put("pos", if (pos < 0) -1 else pos / 1000)
             .put("dur", dur / 1000)
+            .put("seek", if (dur > 0 && canSeek()) 1 else 0)
             .put("title", text(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE))
             .put("artist", text(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
                 MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE))
