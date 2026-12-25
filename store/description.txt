@@ -2,7 +2,7 @@ Use the touchscreen of your Pebble Time 2 as a trackpad for Android and Windows.
 
 Move the cursor, tap, long press, drag, scroll, go back, open Home or recent apps, and dictate text straight into the active text field, all from your wrist. The cursor can appear on the phone paired with the watch, or on another device on the same Wi-Fi network (Android tablet, second phone, Windows PC): double-press BACK to switch.
 
-REQUIRES the free Pebble Mouse Android app (Android 11+), on the paired phone and on every device you want to control:
+REQUIRES the free Pebble Mouse Android app (Android 11+), on the paired phone and on every Android device you want to control; for a PC, also the free Windows program:
 https://github.com/TheBart91/pebble-mouse/releases/latest
 Setup guide: https://github.com/TheBart91/pebble-mouse
 
@@ -18,4 +18,4 @@ Free and open source (MIT). If you like it: https://ko-fi.com/thebart91
 
 ---
 
-Usa il touchscreen del Pebble Time 2 come trackpad per Android: cursore, tap, pressione lunga, trascinamento, scroll, indietro e dettatura, tasti personalizzabili, sul telefono o su un altro dispositivo via Wi-Fi. Scuotendo il polso diventa un player musicale. Richiede l'app Android gratuita Pebble Mouse (link sopra). Interfaccia in italiano se il telefono è in italiano.
+Usa il touchscreen del Pebble Time 2 come trackpad per Android e Windows: cursore, tap, pressione lunga, trascinamento, scroll, indietro e dettatura, tasti personalizzabili, sul telefono o su un altro dispositivo via Wi-Fi. Scuotendo il polso diventa un player musicale. Richiede l'app Android gratuita Pebble Mouse (link sopra). Interfaccia in italiano se il telefono è in italiano.
