@@ -100,3 +100,21 @@ programma è acceso accetta chi conosce il PIN). Traduzione dei comandi:
 | `home` | tasto Windows (menu Start) |
 | `recents` | Windows + Tab (visualizzazione attività) |
 | `text` | digita il testo; gli "a capo" diventano spazi |
+
+## Ricevitore per Linux (`linux-app/`)
+
+Stesso protocollo, stesse regole, stessa traduzione dei comandi. Due backend,
+scelti in automatico: **uinput** (kernel, funziona anche su Wayland) oppure
+**XTEST** (X11, usato dove `/dev/uinput` è bloccato, es. `termux-x11` su Android).
+
+| Comando | Via uinput | Via XTEST |
+|---|---|---|
+| `move` | `EV_REL` (velocità × `GDK_SCALE`, stessa accelerazione di Android) | `XTestFakeRelativeMotionEvent` (idem) |
+| `tap` | `BTN_LEFT` giù/su | pulsante X 1 giù/su |
+| `long` | `BTN_RIGHT` giù/su | pulsante X 3 giù/su |
+| `down` / `up` | `BTN_LEFT` tenuto (`hold` ignorato); rilasciato anche se il collegamento cade | idem col pulsante X 1 |
+| `scroll` | `REL_WHEEL` / `REL_HWHEEL` (e `*_HI_RES`), 2 scatti | pulsanti X 4/5 (verticale) o 6/7 (orizzontale), 2 pressioni |
+| `back` | `BTN_SIDE` giù/su | pulsante X 8 giù/su |
+| `home` | `KEY_LEFTMETA` | `XK_Super_L` |
+| `recents` | `KEY_LEFTMETA` + `KEY_TAB` | `XK_Super_L` + `XK_Tab` |
+| `text` | `wtype` (Wayland) o `xdotool` (X11) — gli "a capo" diventano spazi | `xdotool` — idem |
