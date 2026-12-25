@@ -27,6 +27,11 @@
     <string name="switch_external">External screen (DeX)</string>
     <string name="external_hint">With a monitor connected, the cursor appears there instead of on the device screen.</string>
 
+    <string name="section_player">Player on the watch</string>
+    <string name="player_hint">To show the title, artist and time of the current track on the watch, Android asks for \"notification access\". Pebble Mouse uses it only for music: it does not read your notifications. The controls work without it too. If the entry is blocked, see \"Advanced and help\".</string>
+    <string name="track_allow">Allow track title and time  ›</string>
+    <string name="track_ok">✓  Track title and time allowed</string>
+
     <string name="section_advanced">Advanced and help</string>
     <string name="label_port">Port</string>
     <string name="btn_apply_port">Apply</string>

@@ -30,6 +30,7 @@ class PebbleListenerService : BasePebbleListenerService() {
                 j.put("dy", (data[KEY_DY]?.value as? Number)?.toInt() ?: 0)
             }
             "scroll" -> j.put("dir", (data[KEY_DIR]?.value as? String) ?: "down")
+            "media", "player" -> j.put("a", (data[KEY_DIR]?.value as? String) ?: "")
             "text" -> {
                 val s = ((data[KEY_TEXT]?.value as? String) ?: "").take(1000)
                 if (s.isEmpty()) return ReceiveResult.Ack
@@ -46,7 +47,9 @@ class PebbleListenerService : BasePebbleListenerService() {
     }
 
     override fun onAppClosed(watchappUUID: UUID, watch: WatchIdentifier) {
-        if (watchappUUID == APP_UUID) Log.i(TAG, "app chiusa sull'orologio")
+        if (watchappUUID != APP_UUID) return
+        Log.i(TAG, "app chiusa sull'orologio")
+        Relay.fromWatch(JSONObject().put("t", "player").put("a", "off"))
     }
 
     companion object {

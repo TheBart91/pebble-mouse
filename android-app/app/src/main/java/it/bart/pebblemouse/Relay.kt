@@ -24,14 +24,20 @@ object Relay {
     private var remote: UdpClient? = null
     private var isLocal = false
     private var report: ((String) -> Unit)? = null
+    private var onTrack: ((JSONObject) -> Unit)? = null
 
     /**
      * Imposta la strada. [owner] è la connessione WebSocket del JS: quando si
-     * chiude, [clear] spegne la strada. [report] riceve i codici di stato per l'orologio.
+     * chiude, [clear] spegne la strada. [report] riceve i codici di stato per l'orologio,
+     * [onTrack] il brano in riproduzione ([NowPlaying]).
      */
     @Synchronized
-    fun setRoute(owner: Any, remoteHost: String?, port: Int, pin: String, report: (String) -> Unit) {
+    fun setRoute(
+        owner: Any, remoteHost: String?, port: Int, pin: String,
+        onTrack: (JSONObject) -> Unit, report: (String) -> Unit,
+    ) {
         stopRemote()
+        this.onTrack = onTrack
         this.owner = owner
         this.report = report
         if (remoteHost.isNullOrEmpty()) {
@@ -41,8 +47,15 @@ object Relay {
         } else {
             isLocal = false
             Log.i(TAG, "strada: Wi-Fi $remoteHost:$port (UDP)")
-            remote = UdpClient(remoteHost, port, pin) { s -> this.report?.invoke(s) }.also { it.start() }
+            remote = UdpClient(remoteHost, port, pin, { t -> this.onTrack?.invoke(t) }) { s -> this.report?.invoke(s) }
+                .also { it.start() }
         }
+    }
+
+    /** Il brano di questo dispositivo: conta solo se è lui quello comandato. */
+    fun localTrack(track: JSONObject) {
+        val send = synchronized(this) { if (isLocal) onTrack else null }
+        send?.invoke(track)
     }
 
     @Synchronized
@@ -51,6 +64,7 @@ object Relay {
         stopRemote()
         this.owner = null
         this.report = null
+        this.onTrack = null
         isLocal = false
         Log.i(TAG, "strada spenta (JS scollegato)")
     }

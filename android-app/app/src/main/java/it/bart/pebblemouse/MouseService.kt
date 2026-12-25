@@ -11,13 +11,16 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -116,7 +119,9 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         server = s
         // Comandi anche via UDP, sulla stessa porta.
         udp?.stop()
-        udp = UdpServer(Prefs.port(this), Prefs.pin(this), Prefs.allowRemote(this)) { json ->
+        udp = UdpServer(Prefs.port(this), Prefs.pin(this), Prefs.allowRemote(this), { who, on, send ->
+            main.post { if (on) NowPlaying.subscribe(this, who, send) else NowPlaying.unsubscribe(who) }
+        }) { json ->
             main.post { handle(json) }
         }.also { it.start() }
         Thread {
@@ -137,6 +142,7 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
         udp?.stop()
         udp = null
         Relay.local = null
+        NowPlaying.clear()
         removeCursor()
         dragStroke = null
         ServiceStatus.serviceOn = false
@@ -162,8 +168,51 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
             "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
             "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
             "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+            "media" -> media(j.optString("a"))
+            "player" -> if (j.optString("a") == "on") NowPlaying.subscribe(this, WATCH) { Relay.localTrack(it) }
+                else NowPlaying.unsubscribe(WATCH)
             "text" -> insertText(j.optString("s").take(1000))
         }
+    }
+
+    private var wantPlaying = false   // cosa ha chiesto l'ultimo play/pausa
+    private var wantAt = 0L
+
+    /**
+     * Play e pausa separati: due KEYCODE_MEDIA_PLAY_PAUSE ravvicinati per Android sono il
+     * doppio clic delle cuffie, cioè "brano successivo". Subito dopo un comando l'app musicale
+     * può non aver ancora cambiato stato: vale quello che è stato chiesto.
+     */
+    private fun playPauseKey(audio: AudioManager): Int {
+        val now = SystemClock.elapsedRealtime()
+        val quick = wantAt != 0L && now - wantAt < 1500
+        val known = if (quick) wantPlaying else NowPlaying.playing(this)   // null = senza permesso
+        val playing = known ?: audio.isMusicActive
+        wantPlaying = !playing
+        wantAt = now
+        return when {
+            playing -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            known != null -> KeyEvent.KEYCODE_MEDIA_PLAY
+            else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE   // magari suona su un altro dispositivo: decide l'app
+        }
+    }
+
+    /** Play/pausa e brani come i tasti delle cuffie (li riceve l'app che sta suonando); volume dei contenuti. */
+    private fun media(action: String) {
+        val audio = getSystemService(AudioManager::class.java) ?: return
+        val key = when (action) {
+            "play" -> playPauseKey(audio)
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "vup", "vdown" -> {
+                val dir = if (action == "vup") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+                return
+            }
+            else -> return
+        }
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
     }
 
     /**
@@ -515,6 +564,7 @@ class MouseService : AccessibilityService(), SharedPreferences.OnSharedPreferenc
 
     private companion object {
         const val TAG = "PebbleMouse"
+        const val WATCH = "watch"   // chi guarda il brano: l'orologio collegato a questo telefono
         const val TAP_MS = 50L
         const val LONG_MS = 800L
         const val HOLD_MS = 600L

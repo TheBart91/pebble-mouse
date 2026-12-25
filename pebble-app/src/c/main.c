@@ -18,6 +18,7 @@
 // I comandi vanno alla parte JS sul telefono (src/pkjs/index.js) via AppMessage.
 
 #include <pebble.h>
+#include "pinch.h"
 
 #define SEND_INTERVAL_MS 40   // ogni quanto inviare i movimenti accumulati
 #define TAP_MAX_MOVE 6        // pixel di tolleranza per considerarlo un tap
@@ -72,7 +73,8 @@ static bool s_vibe = true;
 // Dalle impostazioni arriva una stringa con una lettera per posto ('a' + azione).
 // Fisso solo INDIETRO tenuto (esce, lo fa PebbleOS).
 enum { A_NONE, A_TAP, A_LONG, A_BACK, A_HOME, A_RECENTS, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
-       A_TILT, A_MODE, A_DICT, A_HELP, A_CLOSE, A_COUNT };
+       A_TILT, A_MODE, A_DICT, A_HELP, A_CLOSE,
+       A_PLAY, A_NEXT, A_PREV, A_VUP, A_VDOWN, A_PLAYER, A_COUNT };
 enum { K_UP, K_DOWN, K_F_UP, K_F_DOWN, K_SEL, K_SEL2, K_SEL3, K_SEL_HOLD, K_BACK, K_BACK2,
        K_TAP3, K_F_BACK, K_F_SEL, K_UPDOWN, K_COUNT };
 // Di base: Dito + Centrale = dettatura, 3 tocchi = niente (tre clic), SU+GIU = aiuto.
@@ -86,6 +88,36 @@ static bool keys_valid(const char *s) {
   return true;
 }
 static void keys_changed(void);
+
+// Gesti (vedi pinch.h). La scossa del polso apre e chiude il player; doppio e triplo pizzico
+// sono sperimentali e spenti di base. Dalle impostazioni arrivano 4 caratteri: sensibilità dei
+// pizzichi ('0' = spenti, '1' bassa, '2' normale, '3' alta), le azioni ('a' + azione) di doppio
+// e triplo pizzico, e la scossa ('0' spenta, '1' normale, '2' leggera, '3' decisa).
+enum { G_DOUBLE = 1, G_TRIPLE, G_SHAKE, G_LEN };
+#define PERSIST_GEST 9    // 8 era usato dalle prove dei gesti
+static char s_gest[G_LEN + 1] = "0pq1";
+static bool gest_valid(const char *s) {
+  if (strlen(s) != G_LEN || s[0] < '0' || s[0] > '3') return false;
+  for (int i = 1; i < G_SHAKE; i++) if (s[i] < 'a' || s[i] >= 'a' + A_COUNT) return false;
+  return s[G_SHAKE] >= '0' && s[G_SHAKE] <= '3';
+}
+static int gest_action(int g) { return s_gest[0] == '0' ? A_NONE : s_gest[g] - 'a'; }
+static bool pinch_on(void) { return gest_action(G_DOUBLE) != A_NONE || gest_action(G_TRIPLE) != A_NONE; }
+static bool shake_on(void) { return s_gest[G_SHAKE] != '0'; }
+// Forza (milli-g) e numero di strattoni. Leggera = basta un'andata e ritorno, ma più falsi.
+static const struct { int16_t th; uint8_t swings; } SHAKE_LEVEL[] = { { 0, 0 }, { 600, 3 }, { 700, 2 }, { 700, 4 } };
+static int pinch_threshold(void) {
+  static const int16_t th[] = { 0, 500, 350, 250 };
+  return th[s_gest[0] - '0'];
+}
+static void accel_update(void);
+
+static bool s_player;   // pagina del player musicale aperta (sezione "player")
+static void player_set(bool on);
+static void player_feedback(int action);
+static void player_toggled(void);
+static void player_ask(void);
+static void player_track(const char *s);
 
 // Bluetooth veloce: il collegamento con il telefono non rallenta quando
 // l'orologio sta fermo, cosi' il cursore non parte piano. Consuma di piu',
@@ -112,6 +144,8 @@ static void ui_flash(void);
 static void help_open(void);
 static bool help_eats(void);
 static bool help_shown(void);
+static bool ui_player_ready(void);
+static void ui_player_changed(void);
 
 static int16_t clamp_delta(int32_t v) {
   if (v > MAX_DELTA) return MAX_DELTA;
@@ -194,8 +228,57 @@ static bool s_tilt_on, s_tilt_need_base, s_touching;
 static int16_t s_tilt_x, s_tilt_y, s_base_x, s_base_y;
 static int32_t s_tilt_rx, s_tilt_ry;   // resto in centesimi di pixel
 
+static bool s_dictating;   // dettatura aperta: i gesti non contano
+
+static void do_action(int a, bool button);
+
+// Tasti e tocchi scuotono l'orologio proprio come un pizzico (giù e su): per
+// 0,4 secondi il riconoscimento ricomincia da capo.
+static void pinch_quiet(void) { pinch_mute(40); }
+
+static void gesture(int action) {
+  if (action == A_NONE || s_dictating || help_shown()) return;
+  if (!s_player) ui_flash();   // il puntatore si colora: conferma senza vibrare
+  do_action(action, true);
+}
+
+// Cursore del tilt fermo durante un gesto: dopo un colpetto (così il clic cade dove si
+// stava puntando), mentre si scuote il polso e mezzo secondo dopo la scossa.
+static bool tilt_frozen(void) {
+  if (pinch_on() && s_p_freeze > 0) return true;
+  return shake_on() && (s_sh_n[0] || s_sh_n[1] || s_sh_n[2] || s_sh_rest > SHAKE_REST / 2);
+}
+
+static int s_accel_rate;   // letture al secondo, 0 = spento
+static bool s_accel_group; // letture a gruppi di 5
+
+static void gestures_feed(AccelData *data, uint32_t n) {
+  if (!pinch_on() && !shake_on()) return;
+  int pinches = 0;
+  bool shake = false;
+  for (uint32_t i = 0; i < n; i++) {
+    const bool noise = data[i].did_vibrate || s_touching;
+    if (noise) pinch_mute(20);
+    if (pinch_on()) {
+      const int c = pinch_sample(data[i].x, data[i].y, data[i].z, pinch_threshold());
+      if (c) pinches = c;
+    }
+    static uint8_t skip;   // la scossa si legge a 25 Hz
+    if (shake_on() && (s_accel_rate == 25 || (++skip & 3) == 0) &&
+        shake_sample(data[i].x, data[i].y, data[i].z, SHAKE_LEVEL[s_gest[G_SHAKE] - '0'].th,
+                     SHAKE_LEVEL[s_gest[G_SHAKE] - '0'].swings) && !noise) shake = true;
+  }
+  if (shake) {
+    pinch_mute(60);
+    if (!s_dictating && !help_shown()) player_set(!s_player);
+  } else if (pinches) {
+    gesture(gest_action(pinches == 3 ? G_TRIPLE : G_DOUBLE));
+  }
+}
+
 static void accel_handler(AccelData *data, uint32_t n) {
-  if (n == 0 || data[n - 1].did_vibrate) return;
+  gestures_feed(data, n);
+  if (!s_tilt_on || n == 0 || data[n - 1].did_vibrate) return;
   s_tilt_x = data[n - 1].x;
   s_tilt_y = data[n - 1].y;
   if (s_tilt_need_base) {
@@ -220,7 +303,7 @@ static int32_t tilt_speed(int32_t e) {
 // Asse x verso le ore 3, y verso le ore 12: abbassare il lato destro
 // sposta il cursore a destra, abbassare il lato delle 12 lo sposta in su.
 static void tilt_step(void) {
-  if (!s_tilt_on || s_tilt_need_base || s_touching) {
+  if (!s_tilt_on || s_tilt_need_base || s_touching || s_player || tilt_frozen()) {
     s_tilt_rx = s_tilt_ry = 0;
     return;
   }
@@ -232,18 +315,36 @@ static void tilt_step(void) {
   s_tilt_ry %= 100;
 }
 
+// Accende l'accelerometro solo se serve: 100 letture al secondo per i pizzichi, 25 per
+// scossa e tilt. A gruppi di 5 (l'orologio si sveglia meno), tranne per il solo tilt.
+// Se è già giusto non si tocca niente: un pizzico può accendere il tilt mentre si stanno
+// ancora leggendo i suoi dati.
+static void accel_update(void) {
+  const bool fast = pinch_on();
+  const int rate = fast ? 100 : (s_tilt_on || shake_on() ? 25 : 0);
+  const bool group = fast || !s_tilt_on;
+  if (rate == s_accel_rate && group == s_accel_group) return;
+  if (s_accel_rate) accel_data_service_unsubscribe();
+  s_accel_rate = rate;
+  s_accel_group = group;
+  if (!rate) return;
+  s_sh_rest = SHAKE_REST;
+  pinch_mute(60);
+  accel_data_service_subscribe(group ? 5 : 1, accel_handler);
+  accel_service_set_sampling_rate(fast ? ACCEL_SAMPLING_100HZ : ACCEL_SAMPLING_25HZ);
+}
+
 static void tilt_set(bool on) {
   if (on == s_tilt_on) return;
   s_tilt_on = on;
   if (on) {
     s_tilt_need_base = true;   // la posizione attuale del polso è il "fermo"
-    accel_data_service_subscribe(1, accel_handler);
-    accel_service_set_sampling_rate(ACCEL_SAMPLING_25HZ);
+    accel_update();
     static const uint32_t segs[] = { 60, 80, 60 };
     VibePattern pat = { .durations = segs, .num_segments = 3 };
     if (s_vibe) vibes_enqueue_custom_pattern(pat);
   } else {
-    accel_data_service_unsubscribe();
+    accel_update();
     if (s_vibe) vibes_short_pulse();
   }
   ui_tilt_changed();
@@ -287,6 +388,7 @@ static void inbox_received(DictionaryIterator *it, void *ctx) {
     if (s_conn) {
       if (s_conn_timer) { app_timer_cancel(s_conn_timer); s_conn_timer = NULL; }
       s_conn_shown = true;
+      if (s_player) player_ask();
     } else if (s_conn_shown && !s_conn_timer) {
       s_conn_timer = app_timer_register(CONN_GRACE_MS, conn_lost_cb, NULL);
     }
@@ -327,6 +429,15 @@ static void inbox_received(DictionaryIterator *it, void *ctx) {
     persist_write_string(PERSIST_KEYS, s_keys);
     keys_changed();
   }
+  t = dict_find(it, MESSAGE_KEY_track);    // brano in riproduzione
+  if (t && t->type == TUPLE_CSTRING) player_track(t->value->cstring);
+  t = dict_find(it, MESSAGE_KEY_pinch);    // gesti (vedi s_gest)
+  if (t && t->type == TUPLE_CSTRING && gest_valid(t->value->cstring) &&
+      strcmp(t->value->cstring, s_gest) != 0) {
+    strcpy(s_gest, t->value->cstring);
+    persist_write_string(PERSIST_GEST, s_gest);
+    accel_update();
+  }
 }
 
 // ------------------------------------------------------------------ touch
@@ -342,11 +453,19 @@ static uint64_t s_last_tap_ms;
 
 static void start_dictation(void);
 
+// Non torna mai indietro, nemmeno quando l'orologio corregge l'ora: le differenze sono sempre >= 0.
 static uint64_t now_ms(void) {
+  static uint64_t last, back;
   time_t sec;
   uint16_t ms;
   time_ms(&sec, &ms);
-  return (uint64_t)sec * 1000 + ms;
+  uint64_t t = (uint64_t)sec * 1000 + ms + back;
+  if (t < last) {
+    back += last - t;
+    t = last;
+  }
+  last = t;
+  return t;
 }
 
 static void hold_timer_cb(void *ctx) {
@@ -368,12 +487,14 @@ static void cancel_hold_timer(void) {
 
 static int16_t iabs(int16_t v) { return v < 0 ? -v : v; }
 
-static bool is_scroll(int a) { return a >= A_SUP && a <= A_SRIGHT; }
+// Azioni che si ripetono tenendo premuto il tasto: scroll e volume.
+static bool is_repeat(int a) { return (a >= A_SUP && a <= A_SRIGHT) || a == A_VUP || a == A_VDOWN; }
 
 // Esegue l'azione scelta nelle impostazioni per un tasto o un gesto.
 // [button] = viene da un tasto (il clic fa lampeggiare il puntatore).
 static void do_action(int a, bool button) {
   static const char *const dirs[] = { "up", "down", "left", "right" };
+  static const char *const media[] = { "play", "next", "prev", "vup", "vdown" };
   switch (a) {
     case A_TAP:     if (button) ui_flash(); enqueue("tap", NULL); break;
     case A_LONG:    enqueue("long", NULL); break;
@@ -383,7 +504,7 @@ static void do_action(int a, bool button) {
     case A_SUP: case A_SDOWN: case A_SLEFT: case A_SRIGHT:
       enqueue("scroll", dirs[a - A_SUP]);
       break;
-    case A_TILT:    tilt_set(!s_tilt_on); break;
+    case A_TILT:    if (!s_player) tilt_set(!s_tilt_on); break;
     case A_MODE:
       // Cambia dispositivo (telefono / Via Wi-Fi): lo fa la parte JS sul telefono.
       if (s_vibe) vibes_short_pulse();
@@ -391,8 +512,16 @@ static void do_action(int a, bool button) {
       enqueue("mode", NULL);
       break;
     case A_DICT:    start_dictation(); break;
-    case A_HELP:    if (!help_shown()) help_open(); break;
+    case A_HELP:    if (!help_shown() && !s_player) help_open(); break;
     case A_CLOSE:   window_stack_pop_all(true); break;
+    case A_PLAY: case A_NEXT: case A_PREV: case A_VUP: case A_VDOWN:
+      enqueue("media", media[a - A_PLAY]);
+      if (s_player) {
+        if (a == A_PLAY) player_toggled();
+        player_feedback(a);
+      }
+      break;
+    case A_PLAYER:  player_set(!s_player); break;
     default: break;
   }
   pump();
@@ -408,6 +537,8 @@ static void use_finger(void) {
 }
 
 static void touch_handler(const TouchEvent *e, void *ctx) {
+  if (e->type != TouchEvent_PositionUpdate) pinch_quiet();
+  if (s_player) return;   // il player si usa coi tasti, come quello di PebbleOS
   switch (e->type) {
     case TouchEvent_Touchdown:
       if (help_shown()) {   // il touch non chiude l'aiuto: serve un tasto
@@ -520,6 +651,7 @@ static void show_dict_msg(void) {
 
 static void dictation_cb(DictationSession *session, DictationSessionStatus status,
                          char *transcription, void *ctx) {
+  s_dictating = false;
   if (status == DictationSessionStatusSuccess && transcription && transcription[0]) {
     strncpy(s_text, transcription, TEXT_MAX);
     s_text[TEXT_MAX] = '\0';
@@ -541,7 +673,8 @@ static void start_dictation(void) {
     return;
   }
   DictationSessionStatus st = dictation_session_start(s_dict);
-  if (st != DictationSessionStatusSuccess) {
+  s_dictating = st == DictationSessionStatusSuccess;
+  if (!s_dictating) {
     snprintf(s_dict_msg, sizeof(s_dict_msg), TR("Dettatura: %s", "Dictation: %s"), dict_error(st));
     show_dict_msg();
   }
@@ -558,12 +691,12 @@ static bool s_up_held, s_down_held, s_combo;   // SU+GIU insieme = aiuto
 // SU/GIU (di base scroll verticale); con un dito appoggiato sul touch valgono
 // "Dito + SU/GIU" (di base scroll orizzontale: SU = sinistra, GIU = destra) e il
 // tocco allora non vale più come tap, pressione lunga o movimento.
-// Tenendo premuto il tasto si ripete solo lo scroll.
+// Tenendo premuto il tasto si ripetono solo scroll e volume.
 static void updown_click(ClickRecognizerRef r, bool up) {
   if (s_combo || help_eats()) return;
   const bool finger = finger_on();
   const int a = key_action(finger ? (up ? K_F_UP : K_F_DOWN) : (up ? K_UP : K_DOWN));
-  if (click_recognizer_is_repeating(r) && !is_scroll(a)) return;
+  if (click_recognizer_is_repeating(r) && !is_repeat(a)) return;
   if (finger) use_finger();
   do_action(a, true);
 }
@@ -578,13 +711,16 @@ static void combo_check(void) {
     if (!help_eats()) do_action(key_action(K_UPDOWN), true);
   }
 }
-static void up_raw_down(ClickRecognizerRef r, void *ctx) { s_up_held = true; combo_check(); }
-static void down_raw_down(ClickRecognizerRef r, void *ctx) { s_down_held = true; combo_check(); }
+static void up_raw_down(ClickRecognizerRef r, void *ctx) { pinch_quiet(); s_up_held = true; combo_check(); }
+static void down_raw_down(ClickRecognizerRef r, void *ctx) { pinch_quiet(); s_down_held = true; combo_check(); }
+static void select_raw(ClickRecognizerRef r, void *ctx) { pinch_quiet(); }
 static void up_raw_up(ClickRecognizerRef r, void *ctx) {
+  pinch_quiet();
   s_up_held = false;
   if (!s_down_held) s_combo = false;
 }
 static void down_raw_up(ClickRecognizerRef r, void *ctx) {
+  pinch_quiet();
   s_down_held = false;
   if (!s_up_held) s_combo = false;
 }
@@ -617,6 +753,7 @@ static void select_long(ClickRecognizerRef r, void *ctx) {
 // muore con lei e al telefono non arriva niente.
 static void back_send_cb(void *ctx) {
   s_back_timer = NULL;
+  if (s_player) return;   // nel frattempo si è aperto il player
   do_action(s_back_action, true);
 }
 static void back_later(int a) {
@@ -627,6 +764,7 @@ static void back_later(int a) {
 // Secondo clic mentre il primo è ancora in attesa = doppio BACK (di base cambia
 // dispositivo). Se al doppio non è data un'azione, i due clic valgono come due singoli.
 static void back_click(ClickRecognizerRef r, void *ctx) {
+  pinch_quiet();
   if (help_eats()) return;
   if (finger_on()) {
     use_finger();
@@ -655,6 +793,7 @@ static void click_config(void *ctx) {
   }
   window_long_click_subscribe(BUTTON_ID_SELECT, 500, select_long, NULL);
   window_single_click_subscribe(BUTTON_ID_BACK, back_click);
+  window_raw_click_subscribe(BUTTON_ID_SELECT, select_raw, select_raw, NULL);
   window_raw_click_subscribe(BUTTON_ID_UP, up_raw_down, up_raw_up, NULL);
   window_raw_click_subscribe(BUTTON_ID_DOWN, down_raw_down, down_raw_up, NULL);
 }
@@ -662,8 +801,223 @@ static void click_config(void *ctx) {
 // Nuove azioni dei tasti: si rifà la configurazione dei clic (il doppio/triplo
 // clic di SELECT dipende dalle scelte) e si ridisegna l'aiuto.
 static void keys_changed(void) {
-  if (s_window) window_set_click_config_provider(s_window, click_config);
+  if (s_window && !s_player) window_set_click_config_provider(s_window, click_config);
   redraw();
+}
+
+// ------------------------------------------------------------------ player
+//
+// Pagina coi controlli musicali, con gli stessi tasti del player di PebbleOS
+// (pebble/apps/normal/system/music.c): SU/GIU = brano precedente/successivo, tenuti =
+// volume; SELECT = i tre puntini, che per qualche secondo trasformano SU/GIU in volume e
+// SELECT in play/pausa; SELECT tenuto = play/pausa. BACK torna al mouse. Si apre e si
+// chiude con una scossa del polso (o con l'azione "player" data a un tasto).
+
+#define PLAYER_VOL_REPEAT_MS 400   // tempi del player di PebbleOS
+#define PLAYER_BAR_MS 2000         // durata dei tasti del volume dopo i puntini
+#define PLAYER_MSG_MS 2000         // durata della scritta e dell'altoparlante
+#define PLAYER_ANIM_MS 500         // icona che cambia
+
+enum { PB_SKIP, PB_VOLUME, PB_HOLD };   // barra: brani, volume, tasto tenuto
+static int s_pbar;
+static AppTimer *s_pbar_timer, *s_pvol_timer;
+static bool s_pvol_up;
+static int s_pact = A_NONE;     // ultima azione, da mostrare
+static uint64_t s_pact_t0;
+
+// Brano in riproduzione, se il dispositivo lo dice ("stato\nsecondi\ndurata\ntitolo\nartista").
+enum { TR_UNKNOWN, TR_PLAYING, TR_PAUSED };
+#define PLAYER_ASK_MS 30000        // il telefono smette di mandarlo se non lo si richiede
+static int s_tr_state, s_tr_pos, s_tr_dur;   // tempi in secondi, posizione -1 = non si sa
+static char s_tr_title[96], s_tr_artist[64];
+static uint64_t s_tr_t0;                     // quando è arrivata la posizione
+static AppTimer *s_ask_timer;
+
+static void player_ask_cb(void *ctx) {
+  s_ask_timer = NULL;
+  player_ask();
+}
+static void player_ask(void) {
+  if (s_ask_timer) app_timer_cancel(s_ask_timer);
+  s_ask_timer = app_timer_register(PLAYER_ASK_MS, player_ask_cb, NULL);
+  enqueue("player", "on");
+  pump();
+}
+
+static void player_forget(void) {
+  s_tr_state = TR_UNKNOWN;
+  s_tr_pos = -1;
+  s_tr_dur = 0;
+  s_tr_title[0] = s_tr_artist[0] = '\0';
+}
+
+static const char *player_field(const char *s, char *out, size_t size) {
+  const char *e = strchr(s, '\n');
+  size_t n = e ? (size_t)(e - s) : strlen(s);
+  if (n >= size) n = size - 1;   // il JS manda testi già abbastanza corti
+  memcpy(out, s, n);
+  out[n] = '\0';
+  return e ? e + 1 : s + strlen(s);
+}
+static void player_track(const char *s) {
+  if (!s_player) return;
+  char num[12];
+  s = player_field(s, num, sizeof(num));
+  s_tr_state = num[0] == '1' ? TR_PLAYING : num[0] == '2' ? TR_PAUSED : TR_UNKNOWN;
+  s = player_field(s, num, sizeof(num));
+  s_tr_pos = atoi(num);
+  s = player_field(s, num, sizeof(num));
+  s_tr_dur = atoi(num);
+  s = player_field(s, s_tr_title, sizeof(s_tr_title));
+  player_field(s, s_tr_artist, sizeof(s_tr_artist));
+  s_tr_t0 = now_ms();
+  redraw();
+}
+
+// Secondo del brano adesso: tra un avviso e l'altro lo conta l'orologio.
+static int player_pos(void) {
+  if (s_tr_pos < 0) return -1;
+  int p = s_tr_pos + (s_tr_state == TR_PLAYING ? (int)((now_ms() - s_tr_t0) / 1000) : 0);
+  return s_tr_dur > 0 && p > s_tr_dur ? s_tr_dur : p;
+}
+
+// Play/pausa premuto: l'icona cambia subito, senza aspettare la conferma del dispositivo.
+static void player_toggled(void) {
+  if (s_tr_state == TR_UNKNOWN) return;
+  s_tr_pos = player_pos();
+  s_tr_t0 = now_ms();
+  s_tr_state = s_tr_state == TR_PLAYING ? TR_PAUSED : TR_PLAYING;
+}
+
+static void player_clicks(void *ctx);
+static void player_vol_clicks(void *ctx);
+
+static void player_bar(int state) {
+  if (s_pbar_timer) { app_timer_cancel(s_pbar_timer); s_pbar_timer = NULL; }
+  const bool vol = state == PB_VOLUME, was_vol = s_pbar == PB_VOLUME;
+  s_pbar = state;
+  if (s_player && vol != was_vol) {
+    window_set_click_config_provider(s_window, vol ? player_vol_clicks : player_clicks);
+  }
+  redraw();
+}
+
+static void player_bar_cb(void *ctx) {
+  s_pbar_timer = NULL;
+  player_bar(PB_SKIP);
+}
+
+static void player_bar_keep(void) {
+  if (s_pbar_timer) app_timer_reschedule(s_pbar_timer, PLAYER_BAR_MS);
+}
+
+static void player_feedback(int a) {
+  s_pact = a;
+  s_pact_t0 = now_ms();
+  anim_kick();
+}
+
+static void player_buzz(void) {
+  static const uint32_t segs[] = { 25 };
+  VibePattern pat = { .durations = segs, .num_segments = 1 };
+  if (s_vibe) vibes_enqueue_custom_pattern(pat);
+}
+
+static void player_skip_click(ClickRecognizerRef r, void *ctx) {
+  do_action(click_recognizer_get_button_id(r) == BUTTON_ID_UP ? A_PREV : A_NEXT, true);
+}
+static void player_dots_click(ClickRecognizerRef r, void *ctx) {
+  if (s_tr_state == TR_PAUSED) {   // in pausa al posto dei puntini c'è play
+    do_action(A_PLAY, true);
+    return;
+  }
+  player_bar(PB_VOLUME);
+  s_pbar_timer = app_timer_register(PLAYER_BAR_MS, player_bar_cb, NULL);
+}
+static void player_play_click(ClickRecognizerRef r, void *ctx) {
+  do_action(A_PLAY, true);
+  player_bar(PB_SKIP);   // fatto: via i tasti del volume, senza aspettare
+}
+static void player_vol_click(ClickRecognizerRef r, void *ctx) {
+  player_bar_keep();
+  do_action(click_recognizer_get_button_id(r) == BUTTON_ID_UP ? A_VUP : A_VDOWN, true);
+}
+
+static void player_vol_cb(void *ctx) {
+  s_pvol_timer = app_timer_register(PLAYER_VOL_REPEAT_MS, player_vol_cb, NULL);
+  do_action(s_pvol_up ? A_VUP : A_VDOWN, true);
+}
+static void player_vol_stop(void) {
+  if (s_pvol_timer) { app_timer_cancel(s_pvol_timer); s_pvol_timer = NULL; }
+}
+static void player_vol_hold(ClickRecognizerRef r, void *ctx) {
+  player_vol_stop();
+  s_pvol_up = click_recognizer_get_button_id(r) == BUTTON_ID_UP;
+  player_buzz();
+  player_bar(PB_HOLD);
+  player_vol_cb(NULL);
+}
+static void player_play_hold(ClickRecognizerRef r, void *ctx) {
+  player_buzz();
+  player_bar(PB_HOLD);
+  do_action(A_PLAY, true);
+}
+static void player_hold_end(ClickRecognizerRef r, void *ctx) {
+  player_vol_stop();
+  if (s_player) player_bar(PB_SKIP);
+}
+static void player_back(ClickRecognizerRef r, void *ctx) { player_set(false); }
+
+static void player_raw_clicks(void) {
+  for (int b = BUTTON_ID_UP; b <= BUTTON_ID_DOWN; b++) window_raw_click_subscribe(b, select_raw, select_raw, NULL);
+  window_single_click_subscribe(BUTTON_ID_BACK, player_back);
+}
+static void player_clicks(void *ctx) {
+  player_raw_clicks();
+  window_single_click_subscribe(BUTTON_ID_UP, player_skip_click);
+  window_single_click_subscribe(BUTTON_ID_DOWN, player_skip_click);
+  window_single_click_subscribe(BUTTON_ID_SELECT, player_dots_click);
+  window_long_click_subscribe(BUTTON_ID_UP, 0, player_vol_hold, player_hold_end);
+  window_long_click_subscribe(BUTTON_ID_DOWN, 0, player_vol_hold, player_hold_end);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 0, player_play_hold, player_hold_end);
+}
+static void player_vol_clicks(void *ctx) {
+  player_raw_clicks();
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, PLAYER_VOL_REPEAT_MS, player_vol_click);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, PLAYER_VOL_REPEAT_MS, player_vol_click);
+  window_single_click_subscribe(BUTTON_ID_SELECT, player_play_click);
+}
+
+// Ogni secondo mentre suona (barra del tempo), altrimenti solo per l'ora in alto.
+static void player_second(struct tm *t, TimeUnits u) {
+  if (t->tm_sec == 0 || s_tr_state == TR_PLAYING) redraw();
+}
+
+// Il tilt acceso resta in pausa finché il player è aperto.
+static void player_set(bool on) {
+  if (on == s_player || !ui_player_ready()) return;
+  if (on) {
+    cancel_hold_timer();
+    if (s_dragging) enqueue("up", NULL);
+    s_touching = s_dragging = s_hold_ready = s_touch_ignored = false;
+    s_tap_count = 0;
+    tick_timer_service_subscribe(SECOND_UNIT, player_second);
+    player_forget();
+    player_ask();
+  } else {
+    if (s_ask_timer) { app_timer_cancel(s_ask_timer); s_ask_timer = NULL; }
+    enqueue("player", "off");
+    player_vol_stop();
+    tick_timer_service_unsubscribe();
+    s_tilt_need_base = true;
+  }
+  s_pact = A_NONE;
+  player_bar(PB_SKIP);
+  s_player = on;
+  s_up_held = s_down_held = s_combo = false;
+  window_set_click_config_provider(s_window, on ? player_clicks : click_config);
+  if (s_vibe) vibes_short_pulse();
+  ui_player_changed();
 }
 
 // ------------------------------------------------------------------ grafica
@@ -694,7 +1048,7 @@ static void keys_changed(void) {
 
 static GDrawCommandSequence *s_morph_seq, *s_sent_seq;
 static bool s_shown_wifi, s_target_known;   // colore mostrato (cambia a fine foglio)
-typedef enum { SHEET_NONE, SHEET_MODE, SHEET_HELP_OPEN, SHEET_HELP_CLOSE } SheetKind;
+typedef enum { SHEET_NONE, SHEET_MODE, SHEET_HELP_OPEN, SHEET_HELP_CLOSE, SHEET_PLAYER } SheetKind;
 static SheetKind s_sheet;
 static uint64_t s_sheet_t0;
 static bool s_help;
@@ -796,9 +1150,21 @@ static void anim_tick(void *ctx) {
     s_flash_until = 0;
     dirty = true;
   }
+  bool player = false;
+  if (s_player && s_pact != A_NONE) {
+    // Animazione dell'icona, poi solo l'attesa per togliere la scritta.
+    player = true;
+    if (t - s_pact_t0 < PLAYER_ANIM_MS + 2 * TICK_MS) dirty = true;
+    if (t - s_pact_t0 >= PLAYER_MSG_MS) {
+      s_pact = A_NONE;
+      player = false;
+      dirty = true;
+    }
+  }
   if (ball_update()) dirty = true;
   if (dirty) redraw();
-  if (s_sheet != SHEET_NONE || s_morph_on || s_sent_on || s_flash_until || s_tilt_on || s_ball_x || s_ball_y) {
+  if (s_sheet != SHEET_NONE || s_morph_on || s_sent_on || s_flash_until || player ||
+      (!s_player && (s_tilt_on || s_ball_x || s_ball_y))) {
     s_anim_timer = app_timer_register(TICK_MS, anim_tick, NULL);
   }
 }
@@ -826,7 +1192,8 @@ static void ui_tilt_changed(void) {
 }
 
 static void ui_target_changed(void) {
-  if (!s_target_known || s_help || s_sheet == SHEET_HELP_OPEN || s_sheet == SHEET_HELP_CLOSE) {
+  if (s_player && s_target_wifi != s_shown_wifi) player_forget();   // altro dispositivo, altro brano
+  if (!s_target_known || s_help || s_player || (s_sheet != SHEET_NONE && s_sheet != SHEET_MODE)) {
     s_shown_wifi = s_target_wifi;
     s_target_known = true;
     redraw();
@@ -844,6 +1211,10 @@ static void ui_mode_pressed(void) {
   s_target_wifi = !s_target_wifi;
   ui_target_changed();
 }
+
+// Il player si apre e si chiude col foglio, come l'aiuto (non mentre se ne muove un altro).
+static bool ui_player_ready(void) { return s_sheet == SHEET_NONE && !s_help; }
+static void ui_player_changed(void) { sheet_start(SHEET_PLAYER); }
 
 static void ui_sent(void) {
   if (!s_sent_seq) return;
@@ -980,7 +1351,8 @@ static void draw_big_icon(GContext *ctx, int cx, int cy) {
     steady_tilt = s_tilt_on;
   }
   if (!f) return;
-  bool pressed = !s_tilt_on && !s_morph_on && (s_touching || s_flash_until);
+  // Col tilt acceso si colora solo per il clic (tasto o gesto).
+  bool pressed = !s_morph_on && (s_flash_until || (s_touching && !s_tilt_on));
   paint_frame(f, GColorBlack,   // contorno del puntatore sempre nero
               pressed ? press_color() : GColorWhite, steady_tilt);
   gdraw_command_frame_draw(ctx, s_morph_seq, f, o);
@@ -1074,12 +1446,212 @@ static const SheetKey SHEET_KEYS[] = {
 #define SHEET_FRAMES 12
 #define SCR_PHONE 0
 #define SCR_WIFI 1
-#define SCR_HELP 2
+#define SCR_HELP 2     // da qui in poi le schermate coprono anche la barra dei pulsanti
+#define SCR_PLAYER 3
 
 static void draw_help(GContext *ctx, GRect b);
+static const char *act_name(int a);
+
+// --- player: icone della barra (bianche, circa 16x16, centrate in cx, cy)
+
+static void draw_skip(GContext *ctx, int cx, int cy, bool next) {
+  draw_tri(ctx, next ? cx - 2 : cx + 2, cy, next ? 3 : 2, 8);
+  graphics_fill_rect(ctx, GRect(next ? cx + 4 : cx - 7, cy - 8, 3, 16), 0, GCornerNone);
+}
+static void draw_dots(GContext *ctx, int cx, int cy) {
+  for (int i = -1; i <= 1; i++) graphics_fill_rect(ctx, GRect(cx + 7 * i - 2, cy - 2, 4, 4), 1, GCornersAll);
+}
+static void draw_playpause(GContext *ctx, int cx, int cy) {
+  if (s_tr_state == TR_PLAYING) {   // si sa cosa farà il tasto
+    graphics_fill_rect(ctx, GRect(cx - 6, cy - 7, 4, 14), 0, GCornerNone);
+    graphics_fill_rect(ctx, GRect(cx + 2, cy - 7, 4, 14), 0, GCornerNone);
+    return;
+  }
+  if (s_tr_state == TR_PAUSED) {
+    draw_tri(ctx, cx, cy, 3, 9);
+    return;
+  }
+  draw_tri(ctx, cx - 5, cy, 3, 7);
+  graphics_fill_rect(ctx, GRect(cx + 1, cy - 7, 3, 14), 0, GCornerNone);
+  graphics_fill_rect(ctx, GRect(cx + 6, cy - 7, 3, 14), 0, GCornerNone);
+}
+static void draw_vol(GContext *ctx, int cx, int cy, bool up) {
+  graphics_fill_rect(ctx, GRect(cx - 9, cy - 3, 4, 6), 0, GCornerNone);
+  draw_tri(ctx, cx - 4, cy, 2, 7);
+  graphics_fill_rect(ctx, GRect(cx + 2, cy - 1, 7, 2), 0, GCornerNone);
+  if (up) graphics_fill_rect(ctx, GRect(cx + 5, cy - 4, 2, 8), 0, GCornerNone);
+}
+
+static void draw_player_bar(GContext *ctx, GRect b) {
+  const int cw = b.size.w - BAR_W, bx = cw + BAR_W / 2;
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(cw, 0, BAR_W, b.size.h), 0, GCornerNone);
+  graphics_context_set_stroke_width(ctx, 1);
+  graphics_context_set_stroke_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  if (s_pbar == PB_SKIP) {
+    draw_skip(ctx, bx, Y_UP, false);
+    if (s_tr_state == TR_PAUSED) draw_playpause(ctx, bx, Y_SEL);
+    else draw_dots(ctx, bx, Y_SEL);
+    draw_skip(ctx, bx, Y_DOWN, true);
+  } else {
+    draw_vol(ctx, bx, Y_UP, true);
+    draw_playpause(ctx, bx, Y_SEL);
+    draw_vol(ctx, bx, Y_DOWN, false);
+  }
+}
+
+// Icone grandi del player: bianche col bordo nero, spesso come quello del puntatore (puntatore_tilt.pdc).
+#define ICON_STROKE 5
+
+// Rimbalzo a ogni pressione, in millesimi: si rimpicciolisce, supera un po' la misura giusta e torna.
+static int press_scale(void) {
+  static const struct { int16_t ms, k; } STEP[] = { { 0, 1000 }, { 70, 800 }, { 190, 1090 }, { 300, 1000 } };
+  const int64_t el = (int64_t)(now_ms() - s_pact_t0);
+  if (s_pact == A_NONE) return 1000;
+  for (int i = 1; i < (int)ARRAY_LENGTH(STEP); i++) {
+    if (el < STEP[i].ms) {
+      return STEP[i - 1].k + (STEP[i].k - STEP[i - 1].k) * ((int)el - STEP[i - 1].ms) / (STEP[i].ms - STEP[i - 1].ms);
+    }
+  }
+  return 1000;
+}
+
+static int scaled(int v, int k) { return (v * k + (v < 0 ? -500 : 500)) / 1000; }
+
+// Forma chiusa: punti rispetto al centro (cx, cy), grandezza k millesimi. Il bordo non cambia spessore.
+static void draw_shape(GContext *ctx, const GPoint *src, int n, int cx, int cy, int k) {
+  GPoint pts[6];
+  for (int i = 0; i < n; i++) pts[i] = GPoint(cx + scaled(src[i].x, k), cy + scaled(src[i].y, k));
+  GPathInfo info = { .num_points = n, .points = pts };
+  GPath *p = gpath_create(&info);
+  if (!p) return;
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_context_set_stroke_width(ctx, ICON_STROKE);
+  gpath_draw_filled(ctx, p);
+  gpath_draw_outline(ctx, p);
+  gpath_destroy(p);
+  graphics_context_set_stroke_width(ctx, 1);
+}
+
+// Altoparlante grande: due onde per alzare, una per abbassare.
+static void draw_speaker(GContext *ctx, int cx, int cy, bool up, int k) {
+  static const GPoint PTS[] = { { -44, -14 }, { -26, -14 }, { -2, -34 }, { -2, 34 }, { -26, 14 }, { -44, 14 } };
+  draw_shape(ctx, PTS, 6, cx, cy, k);
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_context_set_stroke_width(ctx, ICON_STROKE);
+  for (int i = 20; i <= (up ? 38 : 20); i += 18) {
+    const int r = scaled(i, k);
+    graphics_draw_arc(ctx, GRect(cx - r, cy - r, 2 * r + 1, 2 * r + 1), GOvalScaleModeFitCircle,
+                      DEG_TO_TRIGANGLE(50), DEG_TO_TRIGANGLE(130));
+  }
+  graphics_context_set_stroke_width(ctx, 1);
+}
+
+static void draw_play(GContext *ctx, int cx, int cy, int k) {
+  static const GPoint PTS[] = { { -20, -28 }, { 28, 0 }, { -20, 28 } };
+  draw_shape(ctx, PTS, 3, cx, cy, k);
+}
+
+// Due barre bianche 12x52 con gli angoli morbidi e lo stesso bordo delle altre icone.
+static void draw_pause(GContext *ctx, int cx, int cy, int k) {
+  const int w = scaled(12, k), h = scaled(26, k), gap = scaled(9, k), b = ICON_STROKE;
+  for (int i = 0; i < 2; i++) {
+    const int x = i ? cx + gap : cx - gap - w;
+    graphics_context_set_fill_color(ctx, GColorBlack);
+    graphics_fill_rect(ctx, GRect(x - b, cy - h - b, w + 2 * b, 2 * (h + b)), 6, GCornersAll);
+    graphics_context_set_fill_color(ctx, GColorWhite);
+    graphics_fill_rect(ctx, GRect(x, cy - h, w, 2 * h), 2, GCornersAll);
+  }
+}
+
+static void player_time(char *buf, size_t size, int s) {
+  if (s >= 3600) snprintf(buf, size, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+  else snprintf(buf, size, "%d:%02d", s / 60, s % 60);
+}
+
+static void draw_line(GContext *ctx, const char *s, const char *f, GRect r, GTextAlignment a) {
+  graphics_draw_text(ctx, s, font(f), r, GTextOverflowModeTrailingEllipsis, a, NULL);
+}
+
+// Titolo (al massimo due righe), artista, barra del tempo.
+static void draw_track(GContext *ctx, int cw) {
+  const int tw = cw - 12, pos = player_pos();
+  const bool bar = pos >= 0 && s_tr_dur > 0;
+  const char *const tf = FONT_KEY_GOTHIC_24_BOLD, *const af = FONT_KEY_GOTHIC_18;
+  const int one = text_h("A", tf, tw), ah = s_tr_artist[0] ? text_h("A", af, tw) : 0;
+  int th = text_h(s_tr_title, tf, tw);
+  if (th > 2 * one) th = 2 * one;
+  const int top = 100, h = (bar ? 184 : 216) - top;
+  const int y = top + (h - th - ah) / 2 - 3;
+  graphics_context_set_text_color(ctx, fg_color());
+  draw_line(ctx, s_tr_title, tf, GRect(6, y, tw, th + 4), GTextAlignmentCenter);
+  if (ah) draw_line(ctx, s_tr_artist, af, GRect(6, y + th, tw, ah + 4), GTextAlignmentCenter);
+  if (!bar) return;
+  const int bw = cw - 20, by = 190;
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(10, by, bw, 10), 5, GCornersAll);
+  const int fw = (int)((int64_t)(bw - 4) * pos / s_tr_dur);
+  graphics_context_set_fill_color(ctx, press_color());
+  if (fw > 0) graphics_fill_rect(ctx, GRect(12, by + 2, fw < 6 ? 6 : fw, 6), 3, GCornersAll);
+  char buf[12];
+  player_time(buf, sizeof(buf), pos);
+  draw_line(ctx, buf, FONT_KEY_GOTHIC_14_BOLD, GRect(10, by + 9, bw / 2, 18), GTextAlignmentLeft);
+  player_time(buf, sizeof(buf), s_tr_dur);
+  draw_line(ctx, buf, FONT_KEY_GOTHIC_14_BOLD, GRect(10 + bw / 2, by + 9, bw / 2, 18), GTextAlignmentRight);
+}
+
+static void draw_player(GContext *ctx, GRect b) {
+  const int w = b.size.w, cw = w - BAR_W;
+  const GColor bg = all_ok() ? accent(s_shown_wifi) : GColorLightGray;
+  const uint8_t txt_byte = (uint8_t)(s_colors >> 24);
+  s_fg = txt_byte ? (GColor){ .argb = txt_byte } : (lum(bg) < 9 ? GColorWhite : GColorBlack);
+  graphics_context_set_fill_color(ctx, bg);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+
+  char clock[10];
+  clock_copy_time_string(clock, sizeof(clock));
+  graphics_context_set_text_color(ctx, fg_color());
+  draw_text(ctx, clock, FONT_KEY_GOTHIC_18_BOLD, GRect(0, 0, cw, 22), GTextAlignmentCenter);
+  draw_device(ctx, 18, Y_UP, s_shown_wifi, fg_color());
+
+  const bool track = all_ok() && s_tr_title[0];
+  const int cy = track ? 63 : ICON_CY;   // col titolo l'icona sale
+  const bool vol = s_pact == A_VUP || s_pact == A_VDOWN;
+  if (vol) {
+    draw_speaker(ctx, cw / 2, cy, s_pact == A_VUP, press_scale());
+  } else {
+    // Cambio brano: l'icona esce da un lato e rientra dall'altro.
+    int off = 0;
+    const int32_t el = (int32_t)(now_ms() - s_pact_t0);
+    if ((s_pact == A_NEXT || s_pact == A_PREV) && el < PLAYER_ANIM_MS) {
+      const int32_t half = PLAYER_ANIM_MS / 2, far = cw / 2 + 60;
+      if (el < half) off = -(far * el / half * el / half);
+      else off = far * (PLAYER_ANIM_MS - el) / half * (PLAYER_ANIM_MS - el) / half;
+      if (s_pact == A_PREV) off = -off;
+    }
+    if (s_tr_state == TR_PAUSED) draw_pause(ctx, cw / 2 + off, cy, press_scale());
+    else draw_play(ctx, cw / 2 + off, cy, press_scale());
+  }
+  draw_player_bar(ctx, b);
+  if (track) {
+    draw_track(ctx, cw);
+    return;
+  }
+
+  const char *txt = !all_ok() ? status_text(s_shown_wifi) : s_pact == A_NONE ? TR("Player", "Music") : act_name(s_pact);
+  const int tw = cw - 12;
+  const int one = text_h("A", FONT_KEY_GOTHIC_18_BOLD, tw), all = text_h(txt, FONT_KEY_GOTHIC_18_BOLD, tw);
+  const int tip = Y_DOWN - BTN_N / 2 + BTN_N - 1;
+  graphics_context_set_text_color(ctx, fg_color());
+  draw_text(ctx, txt, FONT_KEY_GOTHIC_18_BOLD, GRect(6, tip - STATUS_BASE - (all - one), tw, all + 4),
+            GTextAlignmentCenter);
+}
 
 static void draw_screen(GContext *ctx, GRect b, int scr) {
   if (scr == SCR_HELP) draw_help(ctx, b);
+  else if (scr == SCR_PLAYER) draw_player(ctx, b);
   else draw_main(ctx, b, scr == SCR_WIFI);
 }
 
@@ -1136,7 +1708,7 @@ static void draw_sheet(GContext *ctx, GRect b, int f, int in, int out) {
   if (f == 0) {   // 1: punto nero al centro
     graphics_context_set_fill_color(ctx, GColorBlack);
     graphics_fill_circle(ctx, GPoint(w / 2, h / 2), 9);
-    if (in != SCR_HELP) draw_bar(ctx, b);
+    if (in < SCR_HELP) draw_bar(ctx, b);
     return;
   }
   const SheetKey *k = &SHEET_KEYS[f - 1];
@@ -1156,7 +1728,7 @@ static void draw_sheet(GContext *ctx, GRect b, int f, int in, int out) {
   gpath_draw_outline(ctx, path);
   graphics_context_set_stroke_width(ctx, 1);
   gpath_destroy(path);
-  if (in != SCR_HELP) draw_bar(ctx, b);   // solo l'aiuto copre la barra
+  if (in < SCR_HELP) draw_bar(ctx, b);   // aiuto e player coprono la barra
 }
 
 // Nomi brevi delle azioni per l'aiuto.
@@ -1176,6 +1748,12 @@ static const char *act_name(int a) {
     case A_DICT:    return TR("detta", "dictate");
     case A_HELP:    return TR("aiuto", "help");
     case A_CLOSE:   return TR("chiudi app", "close app");
+    case A_PLAY:    return TR("play/pausa", "play/pause");
+    case A_NEXT:    return TR("successivo", "next track");
+    case A_PREV:    return TR("precedente", "previous track");
+    case A_VUP:     return "volume +";
+    case A_VDOWN:   return "volume -";
+    case A_PLAYER:  return TR("player", "music");
     default:        return "";
   }
 }
@@ -1243,6 +1821,7 @@ static void help_build(void) {
   help_pair(TR("Dito + Indietro", "Finger + Back"), "", key_action(K_F_BACK), "", A_NONE);
   help_pair(TR("Dito + Centrale", "Finger + Middle"), "", key_action(K_F_SEL), "", A_NONE);
   help_row(TR("Indietro tenuto: esci", "Hold Back: exit"));
+  if (shake_on()) help_row(TR("Scuoti il polso: player musicale", "Shake your wrist: music controls"));
   if (key_action(K_UPDOWN) == A_HELP)
     help_row(TR("SU+GI\xc3\x99: aiuto \xc2\xb7 un tasto lo chiude", "UP+DOWN: help \xc2\xb7 any key closes"));
   else
@@ -1291,7 +1870,7 @@ static void canvas_update(Layer *layer, GContext *ctx) {
   }
   const int main_scr = s_shown_wifi ? SCR_WIFI : SCR_PHONE;
   if (s_sheet == SHEET_NONE) {
-    draw_screen(ctx, b, main_scr);
+    draw_screen(ctx, b, s_player ? SCR_PLAYER : main_scr);
     return;
   }
   if (!s_sheet_t0) s_sheet_t0 = now_ms();
@@ -1302,6 +1881,8 @@ static void canvas_update(Layer *layer, GContext *ctx) {
     // (come l'aiuto), tornando al telefono si richiude.
     if (s_target_wifi) draw_sheet(ctx, b, f, SCR_WIFI, SCR_PHONE);
     else draw_sheet(ctx, b, SHEET_FRAMES - 1 - f, SCR_WIFI, SCR_PHONE);
+  } else if (s_sheet == SHEET_PLAYER) {
+    draw_sheet(ctx, b, s_player ? f : SHEET_FRAMES - 1 - f, SCR_PLAYER, main_scr);
   } else if (s_sheet == SHEET_HELP_OPEN) {
     draw_sheet(ctx, b, f, SCR_HELP, main_scr);
   } else {   // chiusura dell'aiuto: lo stesso foglio all'indietro
@@ -1334,6 +1915,11 @@ static void init(void) {
     persist_read_string(PERSIST_KEYS, k, sizeof(k));
     if (keys_valid(k)) strcpy(s_keys, k);
   }
+  if (persist_exists(PERSIST_GEST)) {
+    char g[G_LEN + 2];
+    persist_read_string(PERSIST_GEST, g, sizeof(g));
+    if (gest_valid(g)) strcpy(s_gest, g);
+  }
   apply_fast();
   app_message_register_inbox_received(inbox_received);
   app_message_register_outbox_sent(outbox_sent);
@@ -1356,6 +1942,7 @@ static void init(void) {
     touch_service_subscribe(touch_handler, NULL);
   }
   redraw();
+  accel_update();
   if (!persist_exists(PERSIST_HELP)) help_open();   // la prima volta si mostra l'aiuto
 
   app_timer_register(SEND_INTERVAL_MS, send_timer_cb, NULL);
@@ -1363,7 +1950,7 @@ static void init(void) {
 
 static void deinit(void) {
   if (s_touch_ok) touch_service_unsubscribe();
-  if (s_tilt_on) accel_data_service_unsubscribe();
+  if (s_accel_rate) accel_data_service_unsubscribe();
   if (s_dict) dictation_session_destroy(s_dict);
   window_destroy(s_window);
   if (s_morph_seq) gdraw_command_sequence_destroy(s_morph_seq);

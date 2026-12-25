@@ -45,6 +45,7 @@ Il PC fa da dispositivo *Via Wi-Fi*. Sul telefono serve comunque l'app Android, 
 | indietro | pulsante "indietro" del mouse (browser, cartelle) |
 | Home / app recenti | menu Start / Visualizzazione attività |
 | dettatura | scrive nel campo attivo |
+| play/pausa, brani, volume | tasti multimediali della tastiera |
 
 Chiudendo la finestra il programma resta attivo vicino all'orologio di Windows; per spegnerlo, tasto destro sull'icona → *Esci*. Velocità, accelerazione e *Avvia con Windows* si regolano nella finestra.
 
@@ -67,7 +68,11 @@ Limiti: nelle impostazioni dell'orologio c'è posto per **un solo dispositivo Wi
 | BACK 2 volte | passa dal telefono al dispositivo Wi-Fi e viceversa |
 | SU + GIÙ insieme | mostra l'aiuto (la prima volta si apre da solo) |
 
-Questi sono i comandi di base. Nelle impostazioni (*Tasti* → *Personalizzati*) si può dare un'altra azione a ogni tasto e combinazione, tranne *BACK tenuto*, che esce sempre. Ci sono anche due combinazioni libere: *3 tocchi* e *Dito + BACK*. Azioni: clic, pressione lunga, indietro, Home, app recenti, scroll nelle quattro direzioni, inclinazione, cambia dispositivo, dettatura, aiuto, chiudi l'app, oppure niente. L'aiuto sull'orologio segue le scelte fatte.
+Questi sono i comandi di base. Nelle impostazioni (*Tasti* → *Personalizzati*) si può dare un'altra azione a ogni tasto e combinazione, tranne *BACK tenuto*, che esce sempre. Ci sono anche due combinazioni libere: *3 tocchi* e *Dito + BACK*. Azioni: clic, pressione lunga, indietro, Home, app recenti, scroll nelle quattro direzioni, inclinazione, cambia dispositivo, dettatura, aiuto, chiudi l'app, play/pausa, brano successivo o precedente, volume, oppure niente. L'aiuto sull'orologio segue le scelte fatte.
+
+**Player musicale.** Con Pebble Mouse aperta scuoti il polso e il mouse diventa un player; un'altra scossa (o Indietro) torna al mouse. Funziona come il player del Pebble: *Su* / *Giù* = brano precedente / successivo (tenuti: volume), *Centrale* = mostra i tasti del volume, due volte (o tenuto) mette in pausa, poi una volta fa ripartire. Comanda il dispositivo su cui stai usando il mouse. Per vedere titolo, artista e tempo dai "accesso alle notifiche" all'app Pebble Mouse su quel dispositivo (sezione *Player sull'orologio*): serve solo per la musica, e i controlli funzionano anche senza. Su Windows non serve nessun permesso. Nelle impostazioni la scossa può essere leggera, normale, decisa o spenta, e *Apri il player musicale* si può dare a un tasto.
+
+**Gesti (sperimentali, spenti di base).** Nelle impostazioni, sezione *Gesti*, si possono accendere due gesti con la mano che porta l'orologio, ognuno con un'azione a scelta: *doppio pizzico* pollice-indice (di base play/pausa) e *triplo pizzico* (brano successivo). Funzionano solo con Pebble Mouse aperta sull'orologio e consumano più batteria. Un colpo sul tavolo a volte può sembrare un gesto: c'è una scelta per la sensibilità.
 
 Nell'app Android si regolano velocità e accelerazione del cursore, si può tenere il cursore sempre visibile (altrimenti si nasconde dopo 10 secondi senza movimento), e con un monitor collegato (Samsung DeX) il cursore può andare sullo schermo esterno.
 Nelle impostazioni dell'app per l'orologio si scelgono anche i colori (sfondo telefono, sfondo dispositivo, puntatore premuto, testi e icone), *Risposta rapida* o *Risparmio batteria*, la vibrazione sì/no (al cambio di dispositivo e di inclinazione) e la lingua (automatica, inglese, italiano).

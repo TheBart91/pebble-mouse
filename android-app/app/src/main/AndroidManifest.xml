@@ -32,6 +32,17 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- Solo per sapere quale brano è in riproduzione (NowPlaying.kt): le notifiche non vengono lette. -->
+        <service
+            android:name=".TrackAccessService"
+            android:exported="true"
+            android:label="@string/service_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Esperimento: messaggi dell'orologio ricevuti direttamente dall'app Pebble. -->
         <service
             android:name=".PebbleListenerService"

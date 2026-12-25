@@ -26,6 +26,11 @@
     <string name="switch_external">Schermo esterno (DeX)</string>
     <string name="external_hint">Con un monitor collegato il cursore compare lì invece che sullo schermo del dispositivo.</string>
 
+    <string name="section_player">Player sull\'orologio</string>
+    <string name="player_hint">Per vedere titolo, artista e tempo del brano sull\'orologio, Android chiede il permesso \"accesso alle notifiche\". Pebble Mouse lo usa solo per la musica: non legge le notifiche. Senza permesso i controlli funzionano lo stesso. Se la voce è bloccata, segui l\'aiuto in \"Avanzate e aiuto\".</string>
+    <string name="track_allow">Consenti titolo e tempo del brano  ›</string>
+    <string name="track_ok">✓  Titolo e tempo del brano consentiti</string>
+
     <string name="section_advanced">Avanzate e aiuto</string>
     <string name="label_port">Porta</string>
     <string name="btn_apply_port">Applica</string>

@@ -176,6 +176,10 @@ class MainActivity : Activity() {
             }
         }
 
+        findViewById<View>(R.id.btnTrack).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+
         btnAdvanced.setOnClickListener {
             advancedBox.visibility = if (advancedBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             updateAdvancedLabel()
@@ -268,6 +272,10 @@ class MainActivity : Activity() {
             modeHint.text = getString(R.string.mode_local_hint)
             ips.visibility = View.GONE
         }
+
+        // ---- player
+        findViewById<TextView>(R.id.btnTrack).text =
+            getString(if (NowPlaying.allowed(this)) R.string.track_ok else R.string.track_allow)
 
         // ---- batteria
         btnBattery.text = getString(if (isIgnoringBattery()) R.string.battery_ok else R.string.battery_exclude)

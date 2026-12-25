@@ -12,19 +12,21 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Windows.Media.Control;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Pebble Mouse")]
 [assembly: AssemblyProduct("Pebble Mouse")]
 [assembly: AssemblyCompany("TheBart91")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace PebbleMouse
 {
@@ -39,6 +41,8 @@ namespace PebbleMouse
             {
                 var cfg = new Settings(args[1]);
                 var srv = new Server(cfg, new Actions(cfg, new LogOutput(args[2])), IPAddress.Loopback);
+                srv.Track = () => new Dictionary<string, object> {
+                    { "t", "track" }, { "st", 1 }, { "pos", 75 }, { "dur", 245 }, { "title", "Prova" }, { "artist", "Artista" } };
                 srv.Run();
                 return srv.Error == null ? 0 : 1;
             }
@@ -163,6 +167,7 @@ namespace PebbleMouse
             public long LastSeen;
             public readonly HashSet<int> Seen = new HashSet<int>();
             public readonly Queue<int> Order = new Queue<int>();
+            public long PlayerUntil;   // player aperto sull'orologio: gli si manda il brano
         }
 
         class Failure { public int Count; public long Since; }
@@ -180,6 +185,11 @@ namespace PebbleMouse
         volatile bool running;
         volatile bool dropAll;
         long lastCleanup;
+
+        const int PlayerExpiryMs = 75000, TrackPollMs = 700, TrackRepeatMs = 5000;
+        volatile Session playerSession;
+        Thread trackThread;
+        public Func<Dictionary<string, object>> Track = NowPlaying.Get;
 
         public volatile string Client;   // indirizzo collegato, null se nessuno
         public volatile string Error;    // la porta non si apre
@@ -243,6 +253,44 @@ namespace PebbleMouse
         {
             try { socket.SendTo(Encoding.UTF8.GetBytes(msg), to); }
             catch (SocketException) { }
+            catch (ObjectDisposedException) { }
+        }
+
+        /// <summary>
+        /// Player aperto o chiuso sull'orologio. Finché è aperto un altro thread guarda il brano in
+        /// riproduzione e lo manda quando cambia (e comunque ogni 5 secondi).
+        /// </summary>
+        void Player(Session s, bool on, long now)
+        {
+            if (!on) { if (playerSession == s) playerSession = null; return; }
+            Interlocked.Exchange(ref s.PlayerUntil, now + PlayerExpiryMs);
+            playerSession = s;
+            if (trackThread != null && trackThread.IsAlive) return;
+            trackThread = new Thread(TrackLoop) { IsBackground = true, Name = "brano" };
+            trackThread.Start();
+        }
+
+        void TrackLoop()
+        {
+            var js = new JavaScriptSerializer();
+            string last = null;
+            long sent = 0;
+            Session s, prev = null;
+            while (running && (s = playerSession) != null)
+            {
+                long now = clock.ElapsedMilliseconds;
+                if (now > Interlocked.Read(ref s.PlayerUntil)) { if (playerSession == s) playerSession = null; break; }
+                Dictionary<string, object> t = Track();
+                string id = Str(t, "st") + "|" + Str(t, "dur") + "|" + Str(t, "title") + "|" + Str(t, "artist");
+                if (s != prev || id != last || now - sent >= TrackRepeatMs)
+                {
+                    Reply(s.Addr, js.Serialize(t));
+                    prev = s;
+                    last = id;
+                    sent = now;
+                }
+                Thread.Sleep(TrackPollMs);
+            }
         }
 
         static string Str(Dictionary<string, object> j, string key)
@@ -299,6 +347,8 @@ namespace PebbleMouse
                 case "back": actions.Back(); break;
                 case "home": actions.Home(); break;
                 case "recents": actions.Recents(); break;
+                case "media": actions.Media(Str(j, "a")); break;
+                case "player": Player(s, Str(j, "a") == "on", now); break;
                 case "text": actions.Text(Str(j, "s")); break;
             }
         }
@@ -349,7 +399,73 @@ namespace PebbleMouse
             string c = null;
             foreach (Session s in sessions.Values) c = s.Addr.Address.ToString();
             Client = c;
+            Session p = playerSession;
+            if (p != null && !sessions.ContainsValue(p)) playerSession = null;
             if (c == null) actions.ReleaseButton();   // collegamento perso durante un trascinamento
+        }
+    }
+
+    // ------------------------------------------------------------ brano in riproduzione
+
+    /// <summary>
+    /// Titolo, artista e tempo da Windows (gli stessi del riquadro del volume; da Windows 10 1809).
+    /// Se Windows non li dà, l'orologio mostra solo i controlli.
+    /// </summary>
+    static class NowPlaying
+    {
+        static readonly Dictionary<string, object> None = new Dictionary<string, object> { { "t", "track" }, { "st", 0 } };
+        static bool missing;
+
+        public static Dictionary<string, object> Get()
+        {
+            if (missing) return None;
+            try { return Smtc.Get() ?? None; }
+            catch (TypeLoadException) { missing = true; }
+            catch (FileNotFoundException) { missing = true; }
+            catch (Exception) { }   // il player si è appena chiuso, o non risponde
+            return None;
+        }
+
+        /// <summary>In una classe a parte: sui Windows senza questi componenti l'errore arriva qui e non all'avvio.</summary>
+        static class Smtc
+        {
+            static GlobalSystemMediaTransportControlsSessionManager manager;
+
+            static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op)
+            {
+                for (int i = 0; op.Status == Windows.Foundation.AsyncStatus.Started; i++)
+                {
+                    if (i == 300) throw new TimeoutException();
+                    Thread.Sleep(10);
+                }
+                return op.GetResults();
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static Dictionary<string, object> Get()
+            {
+                if (manager == null) manager = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+                GlobalSystemMediaTransportControlsSession s = manager.GetCurrentSession();
+                if (s == null) return null;
+                var m = Wait(s.TryGetMediaPropertiesAsync());
+                var tl = s.GetTimelineProperties();
+                var st = s.GetPlaybackInfo().PlaybackStatus;
+                bool playing = st == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                double dur = Math.Max(0, (tl.EndTime - tl.StartTime).TotalSeconds), pos = (tl.Position - tl.StartTime).TotalSeconds;
+                if (dur > 0)
+                {
+                    // Windows aggiorna la posizione ogni tanto: si aggiunge il tempo passato.
+                    double since = (DateTimeOffset.Now - tl.LastUpdatedTime).TotalSeconds;
+                    if (playing && since > 0 && since < 86400) pos += since;
+                    pos = Math.Max(0, Math.Min(dur, pos));
+                }
+                else pos = -1;
+                return new Dictionary<string, object> {
+                    { "t", "track" }, { "st", playing ? 1 : 2 }, { "pos", (int)pos }, { "dur", (int)dur },
+                    { "title", Cut(m.Title) }, { "artist", Cut(string.IsNullOrEmpty(m.Artist) ? m.AlbumArtist : m.Artist) } };
+            }
+
+            static string Cut(string s) { s = (s ?? "").Trim(); return s.Length > 100 ? s.Substring(0, 100) : s; }
         }
     }
 
@@ -441,6 +557,16 @@ namespace PebbleMouse
         public void Home() { afterText = false; output.Keys(Native.VK_LWIN); }
 
         public void Recents() { afterText = false; output.Keys(Native.VK_LWIN, Native.VK_TAB); }
+
+        /// <summary>Tasti multimediali della tastiera.</summary>
+        public void Media(string a)
+        {
+            if (a == "play") output.Keys(0xB3);
+            else if (a == "next") output.Keys(0xB0);
+            else if (a == "prev") output.Keys(0xB1);
+            else if (a == "vup") output.Keys(0xAF);
+            else if (a == "vdown") output.Keys(0xAE);
+        }
 
         public void Text(string s)
         {
@@ -541,10 +667,13 @@ namespace PebbleMouse
         public void Keys(params ushort[] vk)
         {
             var list = new List<Native.INPUT>();
-            foreach (ushort k in vk) list.Add(Key(k, 0, k == Native.VK_LWIN ? 1u : 0u));
-            for (int i = vk.Length - 1; i >= 0; i--) list.Add(Key(vk[i], 0, 2u | (vk[i] == Native.VK_LWIN ? 1u : 0u)));
+            foreach (ushort k in vk) list.Add(Key(k, 0, Extended(k)));
+            for (int i = vk.Length - 1; i >= 0; i--) list.Add(Key(vk[i], 0, 2u | Extended(vk[i])));
             Send(list.ToArray());
         }
+
+        // Tasto Windows e tasti multimediali (0xAE-0xB3) sono "estesi" (KEYEVENTF_EXTENDEDKEY).
+        static uint Extended(ushort vk) { return vk == Native.VK_LWIN || (vk >= 0xAE && vk <= 0xB3) ? 1u : 0u; }
 
         public void Type(string s)
         {

@@ -260,6 +260,23 @@
                 android:text="@string/always_hint" />
         </LinearLayout>
 
+        <!-- Player sull'orologio -->
+        <LinearLayout style="@style/Card">
+
+            <TextView
+                style="@style/CardLabel"
+                android:text="@string/section_player" />
+
+            <TextView
+                style="@style/Hint"
+                android:text="@string/player_hint" />
+
+            <TextView
+                android:id="@+id/btnTrack"
+                style="@style/TextButton"
+                android:layout_marginTop="4dp" />
+        </LinearLayout>
+
         <!-- Batteria e avanzate -->
         <LinearLayout
             style="@style/Card"

@@ -10,6 +10,7 @@ import java.net.InetSocketAddress
 import java.net.SocketAddress
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * Riceve i comandi via UDP sulla stessa porta del WebSocket
@@ -20,8 +21,13 @@ class UdpServer(
     private val listenPort: Int,
     private val pin: String,
     private val allowRemote: Boolean,
+    /** Player aperto o chiuso sull'orologio: (chi, aperto, come mandargli il brano). */
+    private val onPlayer: (Any, Boolean, (JSONObject) -> Unit) -> Unit,
     private val onCommand: (JSONObject) -> Unit,
 ) {
+    // Il brano arriva dal thread principale, dove Android vieta la rete.
+    private val sender = Executors.newSingleThreadExecutor()
+
     private class Session(val addr: SocketAddress, var lastSeen: Long) {
         /** Ultimi numeri di comando visti, per scartare le ritrasmissioni. */
         val seen = LinkedHashSet<Int>()
@@ -45,6 +51,7 @@ class UdpServer(
         running = false
         socket?.close()
         socket = null
+        sender.shutdown()
         updateCount(0)
     }
 
@@ -109,7 +116,8 @@ class UdpServer(
             return
         }
 
-        val sess = sessions[j.optString("k")]
+        val key = j.optString("k")
+        val sess = sessions[key]
         if (sess == null || sess.addr != from) { reply(s, from, ERR_AUTH); return }
         sess.lastSeen = now
 
@@ -121,6 +129,11 @@ class UdpServer(
         }
         when (type) {
             "ping" -> reply(s, from, "{\"t\":\"pong\"}")
+            "player" -> onPlayer(from, j.optString("a") == "on") { track ->
+                try {
+                    sender.execute { if (sessions[key] === sess) reply(s, from, track.toString()) }
+                } catch (_: Exception) {}   // server già spento
+            }
             "move" -> { stats.arrived(now); onCommand(j) }
             else -> onCommand(j)
         }

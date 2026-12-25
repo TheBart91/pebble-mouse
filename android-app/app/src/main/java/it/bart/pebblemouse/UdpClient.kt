@@ -27,6 +27,7 @@ class UdpClient(
     private val host: String,
     private val port: Int,
     private val pin: String,
+    private val onTrack: (JSONObject) -> Unit,
     private val report: (String) -> Unit,
 ) {
     private val timer = Executors.newSingleThreadScheduledExecutor()
@@ -151,6 +152,7 @@ class UdpClient(
                     }
                     "ack" -> pending.remove(j.optInt("n"))?.task?.cancel(false)
                     "pong" -> if (key != null) status("wifi-ok")
+                    "track" -> if (key != null) onTrack(j)
                     "err" -> when (j.optString("msg")) {
                         "auth" -> key = null
                         "pin" -> { key = null; block("wifi-pin") }

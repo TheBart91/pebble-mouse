@@ -176,7 +176,9 @@ class CommandServer(
             conn.send("{\"t\":\"status\",\"c\":\"no-wifi-ip\"}")
             return
         }
-        Relay.setRoute(conn, if (remote) host else null, port, pin) { s ->
+        Relay.setRoute(conn, if (remote) host else null, port, pin, { track ->
+            if (conn.isOpen) conn.send(track.toString())
+        }) { s ->
             if (conn.isOpen) conn.send(JSONObject().put("t", "status").put("c", s).toString())
         }
     }
