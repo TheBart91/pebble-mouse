@@ -59,8 +59,23 @@ sessione X11 corrente (es. `termux-x11 :1`).
 
 ### Autostart
 
+**Linux con systemd user session** (desktop standard, VM):
 ```sh
 systemctl --user enable --now pebble-mouse.service
+```
+
+**Ambienti senza systemd user session** (es. `proot-distro` su Android,
+contenitori leggeri): usa l'autostart del tuo ambiente grafico. Su XFCE:
+```sh
+mkdir -p ~/.config/autostart
+cat > ~/.config/autostart/pebble-mouse.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Pebble Mouse
+Exec=pebble-mouse
+Terminal=false
+X-GNOME-Autostart-enabled=true
+EOF
 ```
 
 ## Uso
