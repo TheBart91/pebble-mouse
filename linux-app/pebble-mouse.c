@@ -612,8 +612,21 @@ static void xt_close(Output *o) {
     if (x->dpy) { XCloseDisplay(x->dpy); x->dpy = NULL; }
 }
 
+/* Xlib di default chiama exit(1) quando il display si chiude (es. termux-x11
+ * terminato). Lo intercettiamo per uscire con un messaggio chiaro e un exit
+ * code adatto a "Restart=on-failure" del systemd unit. */
+static int xt_io_error(Display *dpy) {
+    (void)dpy;
+    fprintf(stderr, "Connessione al display X persa (termux-x11 chiuso?).\n"
+                    "pebble-mouse termina; se avviato come servizio systemd,\n"
+                    "verrà riavviato automaticamente.\n");
+    fflush(stderr);
+    _exit(2);
+}
+
 static int xtest_output_init(XtestOutput *x, float density) {
     memset(x, 0, sizeof(*x));
+    XSetIOErrorHandler(xt_io_error);
     x->dpy = XOpenDisplay(NULL);
     if (!x->dpy) return 0;
     int ev, err, major, minor;
@@ -899,9 +912,16 @@ static void handle_hello(Server *sv, const Msg *m, const struct sockaddr_in *fro
     server_update_client(sv);
 }
 
+static int verbose = 0;
+static void vlog(const struct sockaddr_in *from, const char *data, int len);
+
 static void handle_packet(Server *sv, const char *buf, int len, const struct sockaddr_in *from) {
+    if (verbose) vlog(from, buf, len);
     Msg m;
-    if (!parse_msg(buf, len, &m)) return;
+    if (!parse_msg(buf, len, &m)) {
+        if (verbose) fprintf(stderr, "  -> JSON non valido, scartato\n");
+        return;
+    }
     int64_t now = now_ms();
     if (sv->drop_all) {
         sv->drop_all = 0;
@@ -979,6 +999,27 @@ static int server_bind(Server *sv) {
 
 static volatile sig_atomic_t stop_flag = 0;
 static void on_signal(int sig) { (void)sig; stop_flag = 1; }
+
+static void vlog(const struct sockaddr_in *from, const char *data, int len) {
+    char ip[INET_ADDRSTRLEN] = "?";
+    inet_ntop(AF_INET, &from->sin_addr, ip, sizeof(ip));
+    time_t t = time(NULL);
+    struct tm tm;
+    localtime_r(&t, &tm);
+    char ts[16];
+    strftime(ts, sizeof(ts), "%H:%M:%S", &tm);
+    /* Stampa fino a ~200 byte, escape dei non stampabili. */
+    int show = len > 200 ? 200 : len;
+    fprintf(stderr, "[%s] rx %s:%u (%d B): ", ts, ip, ntohs(from->sin_port), len);
+    for (int i = 0; i < show; i++) {
+        unsigned char c = (unsigned char)data[i];
+        if (c >= 0x20 && c < 0x7f) fputc(c, stderr);
+        else fprintf(stderr, "\\x%02x", c);
+    }
+    if (len > show) fprintf(stderr, "...(+%d B)", len - show);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
 
 static void list_addresses(char *out, size_t outlen) {
     out[0] = 0;
@@ -1122,13 +1163,25 @@ int main(int argc, char **argv) {
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
 
-    if (argc == 4 && !strcmp(argv[1], "--test")) {
-        return run_test(argv[2], argv[3]);
+    /* "--test <cfg> <log>" per le prove automatiche; "-v" / "--verbose" logga
+     * ogni pacchetto ricevuto. */
+    int test_mode = 0;
+    const char *cfg_arg = NULL, *log_arg = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-v") || !strcmp(argv[i], "--verbose")) verbose = 1;
+        else if (!strcmp(argv[i], "--test") && i + 2 < argc) {
+            test_mode = 1;
+            cfg_arg = argv[i + 1];
+            log_arg = argv[i + 2];
+            i += 2;
+        } else {
+            fprintf(stderr,
+                "Uso: %s [-v]              (ascolta e muove il mouse)\n"
+                "     %s --test <impostazioni> <log>  (prove automatiche)\n",
+                argv[0], argv[0]);
+            return 1;
+        }
     }
-    if (argc > 1) {
-        fprintf(stderr, "Uso: %s            (ascolta e muove il mouse)\n"
-                        "     %s --test <impostazioni> <log>\n", argv[0], argv[0]);
-        return 1;
-    }
+    if (test_mode) return run_test(cfg_arg, log_arg);
     return run_real();
 }
