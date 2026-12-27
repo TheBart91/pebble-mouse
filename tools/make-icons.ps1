@@ -63,7 +63,7 @@ function New-Icon([int]$size, [string]$file, [string]$shape) {
 New-Icon 144 (Join-Path $out 'icon-144.png') 'square'
 New-Icon 80 (Join-Path $out 'icon-80.png') 'square'
 New-Icon 512 (Join-Path $out 'icon-512.png') 'square'
-New-Icon 25 (Join-Path $root 'pebble-app\resources\images\menu_icon.png') 'circle'
+# L'icona del menu (25x25, solo nero e trasparente) si disegna con design/icona-menu/disegna.pl
 
 # Banner 720x320 per lo store Pebble
 $W = 720; $H = 320
