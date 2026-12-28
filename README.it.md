@@ -1,19 +1,20 @@
 # Pebble Mouse
 
-**Usa il touchscreen del Pebble Time 2 come trackpad per Android e Windows.**
+**Usa il touchscreen del Pebble Time 2 come trackpad per Android, Windows e Linux.**
 Muovi il cursore, fai tap, pressioni lunghe, trascinamenti, scroll, "indietro" e perfino dettatura, dal polso.
-Il cursore può comparire sul telefono abbinato all'orologio oppure su un altro dispositivo sulla stessa rete Wi-Fi: un tablet o un secondo telefono Android, o un PC Windows.
+Il cursore può comparire sul telefono abbinato all'orologio oppure su un altro dispositivo sulla stessa rete Wi-Fi: un tablet o un secondo telefono Android, un PC Windows o un PC Linux.
 
 [English](README.md) · [Sostieni il progetto su Ko-fi](https://ko-fi.com/thebart91)
 
 ## Cosa serve
 
 - Un **Pebble Time 2** (touchscreen) con l'app Pebble di Core Devices su un telefono Android.
-- **Android 11 o successivo** sul telefono e su ogni dispositivo Android da comandare; **Windows 10 o 11** per un PC.
+- **Android 11 o successivo** sul telefono e su ogni dispositivo Android da comandare; **Windows 10 o 11** per un PC Windows; una distribuzione **Linux** recente (provato su Debian) per un PC Linux.
 - I programmi, tutti gratuiti:
   - l'**app per l'orologio** Pebble Mouse (Pebble Appstore, oppure il file `.pbw` nelle [Release](https://github.com/TheBart91/pebble-mouse/releases/latest));
   - l'**app Android** Pebble Mouse (`.apk` nelle [Release](https://github.com/TheBart91/pebble-mouse/releases/latest)), sul telefono abbinato all'orologio **e** su ogni altro dispositivo Android da comandare;
-  - solo per comandare un PC: il **programma per Windows** `PebbleMouse-Windows.exe` nelle [Release](https://github.com/TheBart91/pebble-mouse/releases/latest).
+  - solo per comandare un PC Windows: il **programma per Windows** `PebbleMouse-Windows.exe` nelle [Release](https://github.com/TheBart91/pebble-mouse/releases/latest);
+  - solo per comandare un PC Linux: il **pacchetto Linux** `pebble-mouse_*.deb` nelle [Release](https://github.com/TheBart91/pebble-mouse/releases/latest) (oppure compilato dai sorgenti, vedi `linux-app/`).
 
 ## Installazione
 
@@ -51,6 +52,29 @@ Chiudendo la finestra il programma resta attivo vicino all'orologio di Windows; 
 
 Limiti: nelle impostazioni dell'orologio c'è posto per **un solo dispositivo Wi-Fi alla volta**, quindi per passare dal tablet al PC si cambiano lì indirizzo IP e PIN. Windows non permette al programma di fare clic sulle finestre aperte come amministratore.
 
+## PC Linux
+
+Il PC fa da dispositivo *Via Wi-Fi*. Sul telefono serve comunque l'app Android, impostata come sopra.
+
+1. Installa il pacchetto: `sudo apt install ./pebble-mouse_*.deb` (oppure compila dai sorgenti, vedi `linux-app/README.md`).
+2. Serve che l'utente possa aprire `/dev/uinput`: `sudo usermod -aG input "$USER"`, poi disconnetti e riconnetti la sessione. Il pacchetto installa una regola udev che permette il gruppo `input`.
+3. Per la dettatura in Unicode installa `wtype` (Wayland) o `xdotool` (X11). Tutto il resto funziona anche senza.
+4. In un terminale lancia `pebble-mouse`. Il programma stampa l'indirizzo IP, la porta e il PIN da usare.
+5. Nelle impostazioni dell'app per l'orologio scegli *Via Wi-Fi* e scrivi quegli IP e PIN. Telefono e PC devono essere sulla stessa rete; una VPN può dare fastidio.
+
+| Comando | Su Linux |
+|---|---|
+| tap / pressione lunga | clic sinistro / clic destro |
+| tieni premuto e trascina | trascina col pulsante sinistro |
+| scroll | rotella del mouse |
+| indietro | pulsante "indietro" del mouse (browser, cartelle) |
+| Home / app recenti | Super (attività/panoramica) / Super+Tab |
+| dettatura | scrive nel campo attivo (serve `wtype` o `xdotool`) |
+
+Autostart con la sessione: `systemctl --user enable --now pebble-mouse.service`. Velocità del cursore, accelerazione e porta si regolano in `~/.config/pebble-mouse/settings.txt`.
+
+Limiti: nelle impostazioni dell'orologio c'è posto per un solo dispositivo Wi-Fi alla volta. Gli eventi vengono iniettati tramite `/dev/uinput` (a livello kernel, va su X11 e Wayland); dove quel device non è raggiungibile (es. Android con `proot-distro` e `termux-x11`), il programma passa in automatico a XTEST sul display X11 della sessione.
+
 ## Comandi
 
 | Sull'orologio | Azione |
@@ -87,7 +111,7 @@ Consiglio: se l'altro dispositivo usa l'hotspot del telefono, meglio la banda **
 
 - Pebble Mouse usa il servizio di accessibilità di Android solo per disegnare il cursore, eseguire i gesti fatti sull'orologio e scrivere il testo dettato nel campo attivo. Non salva né invia il contenuto dello schermo.
 - Ogni connessione richiede il PIN di 6 cifre; dopo 5 tentativi sbagliati l'indirizzo viene bloccato per un minuto.
-- Su Android di base si accetta solo il dispositivo stesso; gli altri solo con *Anche via Wi-Fi* acceso. Il programma per Windows, finché è acceso, accetta chi ha il PIN giusto. Tutto resta nella rete di casa: nessun server su Internet.
+- Su Android di base si accetta solo il dispositivo stesso; gli altri solo con *Anche via Wi-Fi* acceso. I programmi per Windows e per Linux, finché sono accesi, accettano chi ha il PIN giusto. Tutto resta nella rete di casa: nessun server su Internet.
 - Spegnendo il servizio di accessibilità si spegne tutto.
 
 ## Compilare dai sorgenti
